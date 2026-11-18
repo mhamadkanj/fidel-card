@@ -9,5 +9,10 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs"
+  "type": "commonjs",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "google-auth-library": "^11.3.4",
+    "jsonwebtoken": "^9.0.3"
+  }
 }
