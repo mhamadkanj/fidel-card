@@ -2,27 +2,34 @@ const express = require('express');
 const crypto = require('crypto');
 const { createSaveLink, setCardStamps, sendMessageToCard, changeMessageOnCard, GOAL } = require('./wallet');
 const db = require('./db');
+const winback = require('./winback');
 
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 app.use(express.static('public'));
 
-// PIN check, with protection against guessing: 5 wrong tries = 5 minutes blocked.
-// pinGuard('STAFF_PIN', 'x-staff-pin') protects the cashier, pinGuard('OWNER_PIN', 'x-owner-pin') the dashboard.
+// ---------- Login by PIN ----------
+// The PIN decides the role: OWNER_PIN = owner (everything), STAFF_PIN = staff (till only).
+// 5 wrong tries = 5 minutes blocked.
 const failedTries = new Map();
 
-function pinGuard(envName, headerName) {
-  return (req, res, next) => {
-    const key = `${envName}:${req.ip}`;
-    const entry = failedTries.get(key) || { count: 0, blockedUntil: 0 };
+function roleOfPin(pin) {
+  if (pin && pin === process.env.OWNER_PIN) return 'owner';
+  if (pin && pin === process.env.STAFF_PIN) return 'staff';
+  return null;
+}
 
+function requireRole(needed) {
+  return (req, res, next) => {
+    const key = req.ip;
+    const entry = failedTries.get(key) || { count: 0, blockedUntil: 0 };
     if (Date.now() < entry.blockedUntil) {
       return res.status(429).json({ error: 'Trop d\'essais. Réessayez dans 5 minutes.' });
     }
 
-    const expected = process.env[envName];
-    if (!expected || req.get(headerName) !== expected) {
+    const role = roleOfPin(req.get('x-pin'));
+    if (!role) {
       entry.count += 1;
       if (entry.count >= 5) {
         entry.count = 0;
@@ -31,14 +38,19 @@ function pinGuard(envName, headerName) {
       failedTries.set(key, entry);
       return res.status(401).json({ error: 'Code PIN incorrect' });
     }
-
     failedTries.delete(key);
+
+    // the owner can do everything staff can do
+    if (needed === 'owner' && role !== 'owner') {
+      return res.status(403).json({ error: 'Réservé au gérant' });
+    }
+    req.role = role;
     next();
   };
 }
 
-const staffOnly = pinGuard('STAFF_PIN', 'x-staff-pin');
-const ownerOnly = pinGuard('OWNER_PIN', 'x-owner-pin');
+const staffOnly = requireRole('staff');
+const ownerOnly = requireRole('owner');
 
 async function syncCard(customerId, stamps) {
   try {
@@ -50,8 +62,9 @@ async function syncCard(customerId, stamps) {
 
 // ---------- Pages ----------
 app.get('/join', (req, res) => res.sendFile(__dirname + '/public/join.html'));
-app.get('/staff', (req, res) => res.sendFile(__dirname + '/public/staff.html'));
-app.get('/dashboard', (req, res) => res.sendFile(__dirname + '/public/dashboard.html'));
+app.get('/app', (req, res) => res.sendFile(__dirname + '/public/app.html'));
+app.get('/staff', (req, res) => res.redirect('/app#caisse'));
+app.get('/dashboard', (req, res) => res.redirect('/app#apercu'));
 
 // ---------- Customer sign-up ----------
 app.post('/join', (req, res) => {
@@ -74,7 +87,7 @@ app.get('/customers', (req, res) => {
 });
 
 // ---------- Staff API ----------
-app.post('/api/login', staffOnly, (req, res) => res.json({ ok: true }));
+app.post('/api/login', staffOnly, (req, res) => res.json({ role: req.role }));
 
 app.get('/api/customer/:id', staffOnly, (req, res) => {
   const c = db.prepare('SELECT first_name, stamps, rewards FROM customers WHERE id = ?').get(req.params.id);
@@ -118,8 +131,6 @@ app.post('/api/redeem', staffOnly, async (req, res) => {
 });
 
 // ---------- Owner dashboard API ----------
-app.post('/api/owner/login', ownerOnly, (req, res) => res.json({ ok: true }));
-
 app.get('/api/owner/stats', ownerOnly, (req, res) => {
   const one = (sql) => db.prepare(sql).get().n;
 
@@ -142,7 +153,7 @@ app.get('/api/owner/stats', ownerOnly, (req, res) => {
   }
 
   const recent = db.prepare(`SELECT c.first_name AS firstName, v.type, v.created_at AS at
-    FROM visits v JOIN customers c ON c.id = v.customer_id ORDER BY v.id DESC LIMIT 8`).all();
+    FROM visits v JOIN customers c ON c.id = v.customer_id ORDER BY v.created_at DESC, v.id DESC LIMIT 8`).all();
 
   const customers = db.prepare(`SELECT id, first_name AS firstName, stamps, rewards, created_at AS joined
     FROM customers ORDER BY created_at DESC LIMIT 50`).all();
@@ -152,7 +163,22 @@ app.get('/api/owner/stats', ownerOnly, (req, res) => {
     FROM messages m LEFT JOIN customers c ON c.id = m.customer_id
     WHERE m.status = 'active' ORDER BY m.id DESC LIMIT 10`).all();
 
-  res.json({ goal: GOAL, totals, daily, recent, customers, messages });
+  // Return visits = every stamp except each customer's first visit
+  const returnVisits = (sinceDays) => db.prepare(`
+    SELECT COUNT(*) AS n FROM visits v
+    WHERE v.type = 'stamp'
+      AND v.id <> (SELECT MIN(id) FROM visits WHERE customer_id = v.customer_id AND type = 'stamp')
+      ${sinceDays ? "AND v.created_at > datetime('now', ?)" : ''}`)
+    .get(...(sinceDays ? [`-${sinceDays} days`] : [])).n;
+
+  const business = getBusiness();
+  const value = {
+    avgTicket: business.avgTicket,
+    returnVisits30: returnVisits(30),
+    returnVisitsAll: returnVisits(0),
+  };
+
+  res.json({ goal: GOAL, totals, daily, recent, customers, messages, value });
 });
 
 // Runs a task on many cards, 10 at a time. Returns how many worked.
@@ -238,5 +264,47 @@ app.delete('/api/owner/message/:id', ownerOnly, async (req, res) => {
   db.prepare("UPDATE messages SET status = 'deleted' WHERE id = ?").run(saved.id);
   res.json({ removed: done });
 });
+
+// ---------- Average bill (for "what the card brought you") ----------
+function getBusiness() {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'business'").get();
+  return { avgTicket: null, ...(row ? JSON.parse(row.value) : {}) };
+}
+
+app.put('/api/owner/business', ownerOnly, (req, res) => {
+  const avgTicket = Number(String(req.body.avgTicket || '').replace(',', '.'));
+  if (!(avgTicket > 0 && avgTicket < 1000)) return res.status(400).json({ error: 'Indiquez un montant entre 1 et 999 €.' });
+  const next = { ...getBusiness(), avgTicket: Math.round(avgTicket * 100) / 100 };
+  db.prepare("INSERT INTO settings (key, value) VALUES ('business', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .run(JSON.stringify(next));
+  res.json(next);
+});
+
+// ---------- Automatic "we miss you" reminders ----------
+app.get('/api/owner/winback', ownerOnly, (req, res) => {
+  const settings = winback.getSettings();
+  res.json({ settings, due: winback.dueCustomers(settings.days).length, reminders: winback.listReminders() });
+});
+
+app.put('/api/owner/winback', ownerOnly, (req, res) => {
+  const settings = winback.saveSettings(req.body);
+  res.json({ settings, due: winback.dueCustomers(settings.days).length, reminders: winback.listReminders() });
+});
+
+app.post('/api/owner/winback/run', ownerOnly, async (req, res) => {
+  res.json(await winback.runWinback());
+});
+
+// Delete one sent reminder from the customer's card
+app.delete('/api/owner/winback/reminders/:id', ownerOnly, async (req, res) => {
+  res.json(await winback.deleteReminders([req.params.id]));
+});
+
+// Delete every sent reminder from all cards
+app.delete('/api/owner/winback/reminders', ownerOnly, async (req, res) => {
+  res.json(await winback.deleteReminders('all'));
+});
+
+winback.startScheduler();
 
 app.listen(3000, () => console.log('✅ Server running: http://localhost:3000/join'));

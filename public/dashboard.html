@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Young+Serif&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/dashboard.css">
 </head>
 <body class="staff owner">
   <section class="lock" id="lock">
@@ -26,66 +27,187 @@
     </div>
   </section>
 
-  <div id="app" hidden>
-    <header class="bar">
-      <div class="brand"><span class="mark" aria-hidden="true">ZK</span>Zaatar Kitchen <small>Tableau de bord</small></div>
-      <button class="btn quiet" id="lockBtn" type="button">Verrouiller</button>
-    </header>
+  <div id="app" class="shell" hidden>
+    <aside class="side">
+      <div class="side-brand"><span class="mark" aria-hidden="true">ZK</span><span>Zaatar Kitchen</span></div>
+      <nav class="side-nav" aria-label="Sections">
+        <a href="#apercu" data-view="apercu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+          <span>Aperçu</span>
+        </a>
+        <a href="#offres" data-view="offres">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4l12 5V5L4 10Z"/><path d="M8 15v4h3"/><path d="M19 9a3 3 0 0 1 0 6"/></svg>
+          <span>Offres</span>
+        </a>
+        <a href="#relances" data-view="relances">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/><path d="M12 8v4l3 2"/></svg>
+          <span>Relances</span>
+          <span class="nav-badge" id="dueBadge" hidden></span>
+        </a>
+        <a href="#clients" data-view="clients">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.2A6.5 6.5 0 0 1 21.5 20"/></svg>
+          <span>Clients</span>
+        </a>
+      </nav>
+      <button class="side-lock" id="lockBtn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        <span>Verrouiller</span>
+      </button>
+    </aside>
 
-    <main class="board">
-      <section class="tiles" aria-label="Chiffres clés">
-        <div class="tile"><span class="tile-label">Clients inscrits</span><span class="tile-value" id="tCustomers">–</span></div>
-        <div class="tile"><span class="tile-label">Visites sur 7 jours</span><span class="tile-value" id="tWeek">–</span></div>
-        <div class="tile"><span class="tile-label">Clients revenus</span><span class="tile-value" id="tReturning">–</span></div>
-        <div class="tile"><span class="tile-label">Plats offerts</span><span class="tile-value" id="tRewards">–</span></div>
-      </section>
+    <main class="content">
+      <!-- ============ APERÇU ============ -->
+      <section class="view" id="view-apercu">
+        <header class="view-head">
+          <h1>Aperçu</h1>
+          <p>Comment votre carte de fidélité fait revenir vos clients.</p>
+        </header>
 
-      <section class="pane chart-pane">
-        <h2>Visites par jour</h2>
-        <p class="sub">Les 14 derniers jours</p>
-        <div class="chart" id="chart" role="img" aria-label="Visites par jour sur 14 jours"></div>
-        <div class="tip" id="tip" hidden></div>
-      </section>
+        <section class="tiles" aria-label="Chiffres clés">
+          <div class="tile"><span class="tile-label">Clients inscrits</span><span class="tile-value" id="tCustomers">–</span></div>
+          <div class="tile"><span class="tile-label">Visites sur 7 jours</span><span class="tile-value" id="tWeek">–</span></div>
+          <div class="tile"><span class="tile-label">Clients revenus</span><span class="tile-value" id="tReturning">–</span></div>
+          <div class="tile"><span class="tile-label">Plats offerts</span><span class="tile-value" id="tRewards">–</span></div>
+        </section>
 
-      <section class="pane offer-pane">
-        <h2 id="offerTitle">Envoyer une offre</h2>
-        <p class="sub">Elle apparaît sur la carte du client, avec une notification sur son téléphone.</p>
-        <form id="offerForm" class="offer-form">
-          <label class="field"><span>Pour qui</span>
-            <select id="oTarget"><option value="">Tous les clients</option></select>
-          </label>
-          <label class="field"><span>Titre</span><input id="oHeader" maxlength="60" placeholder="Menu midi à −20 %"></label>
-          <label class="field"><span>Message</span><textarea id="oBody" maxlength="300" rows="3" placeholder="Aujourd'hui de 12h à 15h, sur place uniquement."></textarea></label>
-          <label class="field"><span>Durée</span>
-            <select id="oDuration">
-              <option value="">Sans date de fin</option>
-              <option value="0">Jusqu'à ce soir</option>
-              <option value="3">3 jours</option>
-              <option value="7">1 semaine</option>
-              <option value="30">1 mois</option>
-            </select>
-          </label>
-          <button class="btn primary wide" type="submit" id="oSend">Envoyer à tous les clients</button>
-          <button class="btn quiet wide" type="button" id="oCancel" hidden>Annuler la modification</button>
-          <p class="msg" id="offerMsg"></p>
-        </form>
-        <p class="fine-print">Google limite à 3 notifications par jour et par client. Modifier ou supprimer une offre n'envoie pas de nouvelle notification.</p>
-        <ul class="history" id="history"></ul>
-      </section>
-
-      <section class="pane">
-        <h2>Activité récente</h2>
-        <ul class="feed" id="feed"></ul>
-      </section>
-
-      <section class="pane">
-        <h2>Clients</h2>
-        <div class="table-wrap">
-          <table class="people">
-            <thead><tr><th>Prénom</th><th>Tampons</th><th>Plats offerts</th><th>Inscrit le</th><th><span class="sr-only">Action</span></th></tr></thead>
-            <tbody id="people"></tbody>
-          </table>
+        <div class="cols">
+          <section class="pane chart-pane">
+            <h2>Visites par jour</h2>
+            <p class="sub">Les 14 derniers jours</p>
+            <div class="chart" id="chart" role="img" aria-label="Visites par jour sur 14 jours"></div>
+            <div class="tip" id="tip" hidden></div>
+          </section>
+          <section class="pane">
+            <h2>Activité récente</h2>
+            <ul class="feed" id="feed"></ul>
+          </section>
         </div>
+      </section>
+
+      <!-- ============ OFFRES ============ -->
+      <section class="view" id="view-offres" hidden>
+        <header class="view-head">
+          <h1>Offres</h1>
+          <p>Un message sur la carte de vos clients, avec une notification sur leur téléphone.</p>
+        </header>
+
+        <div class="cols">
+          <section class="pane offer-pane">
+            <h2 id="offerTitle">Nouvelle offre</h2>
+            <form id="offerForm" class="offer-form">
+              <label class="field"><span>Pour qui</span>
+                <select id="oTarget"><option value="">Tous les clients</option></select>
+              </label>
+              <label class="field"><span>Titre</span><input id="oHeader" maxlength="60" placeholder="Menu midi à −20 %"></label>
+              <label class="field"><span>Message</span><textarea id="oBody" maxlength="300" rows="3" placeholder="Aujourd'hui de 12h à 15h, sur place uniquement."></textarea></label>
+              <label class="field"><span>Durée</span>
+                <select id="oDuration">
+                  <option value="">Sans date de fin</option>
+                  <option value="0">Jusqu'à ce soir</option>
+                  <option value="3">3 jours</option>
+                  <option value="7">1 semaine</option>
+                  <option value="30">1 mois</option>
+                </select>
+              </label>
+              <button class="btn primary wide" type="submit" id="oSend">Envoyer à tous les clients</button>
+              <button class="btn quiet wide" type="button" id="oCancel" hidden>Annuler la modification</button>
+              <p class="msg" id="offerMsg"></p>
+            </form>
+            <p class="fine-print">Google limite à 3 notifications par jour et par client. Modifier ou supprimer une offre n'envoie pas de nouvelle notification.</p>
+          </section>
+
+          <section class="pane">
+            <h2>Offres envoyées</h2>
+            <ul class="history" id="history"></ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- ============ RELANCES ============ -->
+      <section class="view" id="view-relances" hidden>
+        <header class="view-head">
+          <h1>Relances</h1>
+          <p>Un message automatique pour les clients qui ne sont pas revenus depuis un moment. Une seule fois par absence.</p>
+        </header>
+
+        <div class="cols">
+          <section class="pane winback-pane">
+            <h2>Réglages</h2>
+            <form id="wbForm" class="offer-form">
+              <label class="switch"><input type="checkbox" id="wbOn"><span>Activer la relance</span></label>
+              <div class="two">
+                <label class="field"><span>Sans visite depuis</span>
+                  <select id="wbDays">
+                    <option value="1">1 jour (pour tester)</option>
+                    <option value="7">7 jours</option>
+                    <option value="14">14 jours</option>
+                    <option value="21">21 jours</option>
+                    <option value="30">30 jours</option>
+                    <option value="60">60 jours</option>
+                  </select>
+                </label>
+                <label class="field"><span>Heure d'envoi</span>
+                  <select id="wbHour">
+                    <option value="10">10h</option><option value="11">11h</option><option value="12">12h</option>
+                    <option value="15">15h</option><option value="17">17h</option><option value="18">18h</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field"><span>Titre</span><input id="wbHeader" maxlength="60"></label>
+              <label class="field"><span>Message</span><textarea id="wbBody" maxlength="300" rows="3"></textarea></label>
+              <div class="tokens" id="wbTokens">
+                <span>Insérer :</span>
+                <button type="button" data-t="{prenom}">prénom</button>
+                <button type="button" data-t="{tampons}">tampons</button>
+                <button type="button" data-t="{reste}">visites restantes</button>
+              </div>
+              <div class="preview" aria-live="polite">
+                <span class="preview-label">Aperçu pour Karim, 5 tampons</span>
+                <strong id="wbPrevH"></strong>
+                <span id="wbPrevB"></span>
+              </div>
+              <button class="btn primary wide" type="submit">Enregistrer</button>
+              <p class="msg" id="wbMsg"></p>
+            </form>
+          </section>
+
+          <section class="pane">
+            <h2>À relancer</h2>
+            <div class="due-row">
+              <p id="wbDue"></p>
+              <button class="btn quiet" type="button" id="wbRun">Relancer maintenant</button>
+            </div>
+            <div class="sent-head">
+              <h3>Relances envoyées</h3>
+              <button class="link-btn" type="button" id="wbClear" hidden>Tout supprimer</button>
+            </div>
+            <ul class="history" id="wbList"></ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- ============ CLIENTS ============ -->
+      <section class="view" id="view-clients" hidden>
+        <header class="view-head view-head-row">
+          <div>
+            <h1>Clients</h1>
+            <p id="clientsCount">Tous les clients inscrits à la carte.</p>
+          </div>
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+            <input id="search" type="search" placeholder="Chercher un prénom" aria-label="Chercher un client">
+          </label>
+        </header>
+
+        <section class="pane">
+          <div class="table-wrap">
+            <table class="people">
+              <thead><tr><th>Prénom</th><th>Tampons</th><th>Plats offerts</th><th>Inscrit le</th><th><span class="sr-only">Action</span></th></tr></thead>
+              <tbody id="people"></tbody>
+            </table>
+          </div>
+          <p class="empty-line" id="noMatch" hidden>Aucun client ne correspond à cette recherche.</p>
+        </section>
       </section>
     </main>
   </div>

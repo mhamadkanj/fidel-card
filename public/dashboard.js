@@ -36,7 +36,9 @@ async function tryLogin() {
     sessionStorage.setItem('ownerPin', pin.value);
     $('lock').hidden = true;
     $('app').hidden = false;
+    showView();
     loadStats();
+    loadWinback();
   } catch (err) {
     $('dots').classList.remove('shake');
     void $('dots').offsetWidth;
@@ -67,6 +69,20 @@ document.addEventListener('keydown', (e) => {
 });
 $('lockBtn').addEventListener('click', () => lock());
 
+// ---------- sections (sidebar menu) ----------
+const VIEWS = ['apercu', 'offres', 'relances', 'clients'];
+
+function showView() {
+  const name = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'apercu';
+  VIEWS.forEach((v) => { $(`view-${v}`).hidden = v !== name; });
+  document.querySelectorAll('.side-nav a').forEach((a) => {
+    if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', showView);
+
 // ---------- helpers ----------
 const toDate = (t) => new Date(t.includes('T') ? t : t.replace(' ', 'T') + 'Z');
 let lastMessages = [];
@@ -95,7 +111,10 @@ function drawChart(daily) {
     const bar = el('div', 'vbar' + (d.visits === 0 ? ' zero' : ''));
     bar.style.height = d.visits === 0 ? '2px' : `${(d.visits / max) * 100}%`;
     track.append(bar);
-    col.append(track, el('span', 'day', i % 2 === 1 || i === daily.length - 1 ? fmtDay(d.day) : ''));
+    const every = chart.clientWidth < 520 ? 4 : 2;
+    const label = el('span', 'day');
+    if ((daily.length - 1 - i) % every === 0) label.append(el('span', '', fmtDay(d.day)));
+    col.append(track, label);
 
     col.addEventListener('mouseenter', () => {
       tip.textContent = `${fmtDay(d.day)} : ${d.visits} visite${d.visits > 1 ? 's' : ''}`;
@@ -117,6 +136,7 @@ function drawChart(daily) {
 // ---------- load everything ----------
 async function loadStats() {
   const data = await call('GET', '/api/owner/stats');
+  goal = data.goal;
   const t = data.totals;
   $('tCustomers').textContent = t.customers;
   $('tWeek').textContent = t.visitsWeek;
@@ -143,7 +163,7 @@ async function loadStats() {
     notify.addEventListener('click', () => pickTarget(c.id));
     action.append(notify);
     tr.append(
-      el('td', '', c.firstName),
+      el('td', 'name-cell', c.firstName),
       el('td', '', `${c.stamps} / ${data.goal}`),
       el('td', '', String(c.rewards)),
       el('td', '', fmtDate(c.joined)),
@@ -151,6 +171,9 @@ async function loadStats() {
     );
     return tr;
   }));
+
+  $('clientsCount').textContent = `${data.totals.customers} client${data.totals.customers > 1 ? 's' : ''} inscrit${data.totals.customers > 1 ? 's' : ''} à la carte.`;
+  filterPeople();
 
   // "Pour qui" list: everyone + each customer
   const select = $('oTarget');
@@ -160,7 +183,9 @@ async function loadStats() {
   updateSendLabel();
 
   lastMessages = data.messages;
-  $('history').replaceChildren(...data.messages.map((m) => {
+  if (data.messages.length === 0) {
+    $('history').replaceChildren(el('li', 'empty-line', 'Aucune offre envoyée pour le moment.'));
+  } else $('history').replaceChildren(...data.messages.map((m) => {
     const li = el('li');
     const who = m.toName ? `à ${m.toName}` : 'à tous';
     const expired = m.endsAt && new Date(m.endsAt) < new Date();
@@ -197,6 +222,9 @@ function updateSendLabel() {
 $('oTarget').addEventListener('change', updateSendLabel);
 
 function pickTarget(customerId) {
+  if (editing) resetForm();
+  location.hash = 'offres';
+  showView();
   $('oTarget').value = customerId;
   updateSendLabel();
   $('offerForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -312,6 +340,168 @@ $('offerForm').addEventListener('submit', async (e) => {
     out.textContent = err.message;
   }
 });
+
+// ---------- automatic "we miss you" reminder ----------
+let goal = 8;
+let lastField = null;
+const sample = { prenom: 'Karim', tampons: 5 };
+
+function fillPreview(text) {
+  return text
+    .replaceAll('{prenom}', sample.prenom)
+    .replaceAll('{tampons}', String(sample.tampons))
+    .replaceAll('{reste}', String(goal - sample.tampons))
+    .replaceAll('{objectif}', String(goal))
+    .replace(/\b([01]) (tampon|visite)s\b/g, '$1 $2');
+}
+
+function drawPreview() {
+  $('wbPrevH').textContent = fillPreview($('wbHeader').value);
+  $('wbPrevB').textContent = fillPreview($('wbBody').value);
+}
+
+function showDue(due, settings) {
+  $('dueBadge').hidden = due === 0;
+  $('dueBadge').textContent = due;
+  const days = `${settings.days} jour${settings.days > 1 ? 's' : ''}`;
+  $('wbDue').textContent = due === 0
+    ? 'Personne à relancer pour le moment.'
+    : `${due} client${due > 1 ? 's' : ''} à relancer : absent${due > 1 ? 's' : ''} depuis ${days} ou plus, pas encore relancé${due > 1 ? 's' : ''}.`;
+}
+
+function drawReminders(reminders) {
+  $('wbClear').hidden = reminders.length === 0;
+  $('wbList').replaceChildren(...(reminders.length ? reminders.map((r) => {
+    const li = el('li');
+    const del = el('button', 'link-btn', 'Supprimer');
+    del.type = 'button';
+    del.addEventListener('click', () => confirmTwice(del, 'Supprimer', () => removeReminders(`/api/owner/winback/reminders/${r.id}`)));
+    const actions = el('div', 'row-actions');
+    actions.append(del);
+    li.append(
+      el('strong', '', r.header),
+      el('span', '', r.body),
+      el('small', '', `Envoyée à ${r.firstName} le ${fmtWhen(r.at)}`),
+      actions,
+    );
+    return li;
+  }) : [el('li', 'empty-line', 'Aucune relance sur les cartes pour le moment.')]));
+}
+
+// Asks for a second click before doing something that can't be undone
+function confirmTwice(button, label, action) {
+  if (button.dataset.armed) return action();
+  button.dataset.armed = '1';
+  button.textContent = 'Confirmer la suppression';
+  button.classList.add('danger');
+  setTimeout(() => {
+    delete button.dataset.armed;
+    button.textContent = label;
+    button.classList.remove('danger');
+  }, 4000);
+}
+
+async function removeReminders(url) {
+  const out = $('wbMsg');
+  out.className = 'msg';
+  out.textContent = 'Suppression…';
+  try {
+    const r = await call('DELETE', url);
+    out.className = 'msg good';
+    out.textContent = r.total === 0
+      ? 'Rien à supprimer.'
+      : `Relance supprimée de ${r.removed} carte${r.removed > 1 ? 's' : ''}.`;
+    loadWinback();
+  } catch (err) {
+    out.className = 'msg bad';
+    out.textContent = err.message;
+  }
+}
+
+$('wbClear').addEventListener('click', () =>
+  confirmTwice($('wbClear'), 'Tout supprimer', () => removeReminders('/api/owner/winback/reminders')));
+
+async function loadWinback() {
+  const { settings, due, reminders } = await call('GET', '/api/owner/winback');
+  drawReminders(reminders);
+  $('wbOn').checked = settings.enabled;
+  $('wbDays').value = String(settings.days);
+  $('wbHour').value = String(settings.hour);
+  $('wbHeader').value = settings.header;
+  $('wbBody').value = settings.body;
+  drawPreview();
+  showDue(due, settings);
+}
+
+['wbHeader', 'wbBody'].forEach((id) => {
+  $(id).addEventListener('input', drawPreview);
+  $(id).addEventListener('focus', () => { lastField = $(id); });
+});
+
+$('wbTokens').addEventListener('click', (e) => {
+  const token = e.target.closest('button')?.dataset.t;
+  if (!token) return;
+  const field = lastField || $('wbBody');
+  const start = field.selectionStart ?? field.value.length;
+  const end = field.selectionEnd ?? field.value.length;
+  field.value = field.value.slice(0, start) + token + field.value.slice(end);
+  field.focus();
+  field.setSelectionRange(start + token.length, start + token.length);
+  drawPreview();
+});
+
+$('wbForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const out = $('wbMsg');
+  try {
+    const { settings, due, reminders } = await call('PUT', '/api/owner/winback', {
+      enabled: $('wbOn').checked,
+      days: $('wbDays').value,
+      hour: $('wbHour').value,
+      header: $('wbHeader').value,
+      body: $('wbBody').value,
+    });
+    showDue(due, settings);
+    drawReminders(reminders);
+    out.className = 'msg good';
+    out.textContent = settings.enabled
+      ? `Relance activée : chaque jour vers ${settings.hour}h.`
+      : 'Relance enregistrée, mais désactivée.';
+  } catch (err) {
+    out.className = 'msg bad';
+    out.textContent = err.message;
+  }
+});
+
+$('wbRun').addEventListener('click', async () => {
+  const out = $('wbMsg');
+  out.className = 'msg';
+  out.textContent = 'Envoi des relances…';
+  try {
+    const r = await call('POST', '/api/owner/winback/run');
+    out.className = 'msg good';
+    out.textContent = r.total === 0
+      ? 'Personne à relancer pour le moment.'
+      : `Relance envoyée sur ${r.sent} carte${r.sent > 1 ? 's' : ''} (${r.total} client${r.total > 1 ? 's' : ''} concerné${r.total > 1 ? 's' : ''}).`;
+    loadWinback();
+  } catch (err) {
+    out.className = 'msg bad';
+    out.textContent = err.message;
+  }
+});
+
+// ---------- search clients ----------
+function filterPeople() {
+  const q = $('search').value.trim().toLowerCase();
+  let shown = 0;
+  document.querySelectorAll('#people tr').forEach((tr) => {
+    const match = !q || tr.querySelector('.name-cell').textContent.toLowerCase().includes(q);
+    tr.hidden = !match;
+    if (match) shown++;
+  });
+  $('noMatch').hidden = shown > 0 || !q;
+}
+$('search').addEventListener('input', filterPeople);
 
 // ---------- start ----------
 pin.value = sessionStorage.getItem('ownerPin') || '';
