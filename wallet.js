@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const { credentials, ISSUER_ID } = require('./google');
+const { api, credentials, ISSUER_ID } = require('./google');
 
 const PROGRAM_ID = `${ISSUER_ID}.zaatar_kitchen`;
 const GOAL = 8;
@@ -27,4 +27,11 @@ function createSaveLink(customerId, firstName) {
   return `https://pay.google.com/gp/v/save/${token}`;
 }
 
-module.exports = { createSaveLink, GOAL, PROGRAM_ID };
+async function setCardStamps(customerId, stamps) {
+  await api('PATCH', `/loyaltyObject/${ISSUER_ID}.${customerId}`, {
+    loyaltyPoints: { label: 'Visites', balance: { string: `${stamps} / ${GOAL}` } },
+    notifyPreference: 'notifyOnUpdate',
+  });
+}
+
+module.exports = { createSaveLink, setCardStamps, GOAL, PROGRAM_ID };
