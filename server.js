@@ -91,26 +91,55 @@ app.post('/api/redeem', staffOnly, async (req, res) => {
 
   res.json({ firstName: customer.first_name, stamps: 0, goal: GOAL, rewarded: true });
 });
-
 app.get('/staff', (req, res) => {
   res.send(`<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Caisse — Zaatar Kitchen</title></head>
+<title>Caisse — Zaatar Kitchen</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script></head>
 <body style="font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px">
   <h1>Caisse</h1>
   <label>Code PIN<br><input id="pin" type="password" inputmode="numeric"></label><br><br>
+
+  <button onclick="startScan()" style="padding:12px 20px;width:100%">📷 Scanner la carte</button>
+  <div id="reader" style="margin-top:12px"></div>
+
   <label>Code client<br><input id="code" placeholder="c_..." style="width:100%"></label><br><br>
   <button onclick="send('/api/stamp')" style="padding:12px 20px">+1 tampon</button>
   <button onclick="send('/api/redeem')" style="padding:12px 20px">Offrir le plat</button>
   <p id="result" style="font-size:20px;margin-top:24px"></p>
 <script>
+const pinInput = document.getElementById('pin');
+pinInput.value = sessionStorage.getItem('pin') || '';
+pinInput.addEventListener('input', () => sessionStorage.setItem('pin', pinInput.value));
+
+let scanner = null;
+
+async function startScan() {
+  const out = document.getElementById('result');
+  if (!scanner) scanner = new Html5Qrcode('reader');
+  try {
+    await scanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: 220 },
+      async (text) => {
+        await scanner.stop();
+        if (!text.startsWith('c_')) { out.textContent = '❌ Ce QR code n\\'est pas une carte'; return; }
+        document.getElementById('code').value = text;
+        out.textContent = '📇 Carte lue : ' + text;
+      }
+    );
+  } catch (err) {
+    out.textContent = '❌ Caméra indisponible : ' + err;
+  }
+}
+
 async function send(url) {
   const out = document.getElementById('result');
   out.textContent = '…';
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-staff-pin': document.getElementById('pin').value },
+    headers: { 'Content-Type': 'application/json', 'x-staff-pin': pinInput.value },
     body: JSON.stringify({ customerId: document.getElementById('code').value.trim() }),
   });
   const data = await res.json();
@@ -118,6 +147,7 @@ async function send(url) {
   out.textContent = data.rewarded
     ? '🎉 Plat offert à ' + data.firstName + ' — carte remise à 0'
     : '✅ ' + data.firstName + ' : ' + data.stamps + ' / ' + data.goal;
+  document.getElementById('code').value = '';
 }
 </script>
 </body></html>`);
