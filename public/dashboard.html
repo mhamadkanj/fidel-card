@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tableau de bord — Zaatar Kitchen</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Young+Serif&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body class="staff owner">
+  <section class="lock" id="lock">
+    <div class="lock-card">
+      <div class="brand"><span class="mark" aria-hidden="true">ZK</span>Zaatar Kitchen</div>
+      <h1>Tableau de bord</h1>
+      <p class="lock-hint">Entrez le code PIN du gérant.</p>
+      <div class="dots" id="dots" aria-hidden="true"></div>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off" aria-label="Code PIN" class="sr-only">
+      <div class="keypad" id="keypad">
+        <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+        <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+        <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+        <button type="button" data-k="del" aria-label="Effacer">⌫</button><button type="button" data-k="0">0</button><button type="button" data-k="ok" class="ok">Entrer</button>
+      </div>
+      <p class="msg bad" id="lockMsg"></p>
+    </div>
+  </section>
+
+  <div id="app" hidden>
+    <header class="bar">
+      <div class="brand"><span class="mark" aria-hidden="true">ZK</span>Zaatar Kitchen <small>Tableau de bord</small></div>
+      <button class="btn quiet" id="lockBtn" type="button">Verrouiller</button>
+    </header>
+
+    <main class="board">
+      <section class="tiles" aria-label="Chiffres clés">
+        <div class="tile"><span class="tile-label">Clients inscrits</span><span class="tile-value" id="tCustomers">–</span></div>
+        <div class="tile"><span class="tile-label">Visites sur 7 jours</span><span class="tile-value" id="tWeek">–</span></div>
+        <div class="tile"><span class="tile-label">Clients revenus</span><span class="tile-value" id="tReturning">–</span></div>
+        <div class="tile"><span class="tile-label">Plats offerts</span><span class="tile-value" id="tRewards">–</span></div>
+      </section>
+
+      <section class="pane chart-pane">
+        <h2>Visites par jour</h2>
+        <p class="sub">Les 14 derniers jours</p>
+        <div class="chart" id="chart" role="img" aria-label="Visites par jour sur 14 jours"></div>
+        <div class="tip" id="tip" hidden></div>
+      </section>
+
+      <section class="pane offer-pane">
+        <h2 id="offerTitle">Envoyer une offre</h2>
+        <p class="sub">Elle apparaît sur la carte du client, avec une notification sur son téléphone.</p>
+        <form id="offerForm" class="offer-form">
+          <label class="field"><span>Pour qui</span>
+            <select id="oTarget"><option value="">Tous les clients</option></select>
+          </label>
+          <label class="field"><span>Titre</span><input id="oHeader" maxlength="60" placeholder="Menu midi à −20 %"></label>
+          <label class="field"><span>Message</span><textarea id="oBody" maxlength="300" rows="3" placeholder="Aujourd'hui de 12h à 15h, sur place uniquement."></textarea></label>
+          <label class="field"><span>Durée</span>
+            <select id="oDuration">
+              <option value="">Sans date de fin</option>
+              <option value="0">Jusqu'à ce soir</option>
+              <option value="3">3 jours</option>
+              <option value="7">1 semaine</option>
+              <option value="30">1 mois</option>
+            </select>
+          </label>
+          <button class="btn primary wide" type="submit" id="oSend">Envoyer à tous les clients</button>
+          <button class="btn quiet wide" type="button" id="oCancel" hidden>Annuler la modification</button>
+          <p class="msg" id="offerMsg"></p>
+        </form>
+        <p class="fine-print">Google limite à 3 notifications par jour et par client. Modifier ou supprimer une offre n'envoie pas de nouvelle notification.</p>
+        <ul class="history" id="history"></ul>
+      </section>
+
+      <section class="pane">
+        <h2>Activité récente</h2>
+        <ul class="feed" id="feed"></ul>
+      </section>
+
+      <section class="pane">
+        <h2>Clients</h2>
+        <div class="table-wrap">
+          <table class="people">
+            <thead><tr><th>Prénom</th><th>Tampons</th><th>Plats offerts</th><th>Inscrit le</th><th><span class="sr-only">Action</span></th></tr></thead>
+            <tbody id="people"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/dashboard.js"></script>
+</body>
+</html>

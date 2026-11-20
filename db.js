@@ -17,6 +17,19 @@ db.exec(`
     type         TEXT NOT NULL,
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+  CREATE TABLE IF NOT EXISTS messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    header      TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
 `);
+
+// Added later: who the message was for (empty = everyone), how many cards got it,
+// when it expires (empty = never) and whether it was deleted
+for (const column of ['customer_id TEXT', 'sent INTEGER NOT NULL DEFAULT 0', 'ends_at TEXT', "status TEXT NOT NULL DEFAULT 'active'"]) {
+  try { db.exec(`ALTER TABLE messages ADD COLUMN ${column}`); } catch { /* already there */ }
+}
 
 module.exports = db;

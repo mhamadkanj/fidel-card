@@ -34,4 +34,40 @@ async function setCardStamps(customerId, stamps) {
   });
 }
 
-module.exports = { createSaveLink, setCardStamps, GOAL, PROGRAM_ID };
+// Builds a Google Wallet message. If endsAt is set, Google hides it after that date.
+function buildMessage({ id, header, body, endsAt }) {
+  const message = { id, header, body };
+  if (endsAt) {
+    message.displayInterval = {
+      start: { date: new Date().toISOString() },
+      end: { date: new Date(endsAt).toISOString() },
+    };
+  }
+  return message;
+}
+
+// Adds a message to ONE customer's card. Google shows it on the card and sends
+// a Wallet notification to the phone (max 3 notifications per card per 24 hours).
+async function sendMessageToCard(customerId, offer) {
+  await api('POST', `/loyaltyObject/${ISSUER_ID}.${customerId}/addMessage`, {
+    message: { ...buildMessage(offer), messageType: 'TEXT_AND_NOTIFY' },
+  });
+}
+
+// Changes (offer) or removes (offer = null) a message already on a card.
+// Returns false if this card doesn't have the message. No notification is sent.
+async function changeMessageOnCard(customerId, messageId, offer) {
+  const cardId = `${ISSUER_ID}.${customerId}`;
+  const card = await api('GET', `/loyaltyObject/${cardId}`);
+  const messages = card.messages || [];
+  if (!messages.some((m) => m.id === messageId)) return false;
+
+  const updated = offer
+    ? messages.map((m) => (m.id === messageId ? { ...buildMessage({ ...offer, id: messageId }), messageType: m.messageType || 'TEXT' } : m))
+    : messages.filter((m) => m.id !== messageId);
+
+  await api('PATCH', `/loyaltyObject/${cardId}`, { messages: updated });
+  return true;
+}
+
+module.exports = { createSaveLink, setCardStamps, sendMessageToCard, changeMessageOnCard, GOAL, PROGRAM_ID };
