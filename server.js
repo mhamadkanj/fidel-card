@@ -3,11 +3,14 @@ const crypto = require('crypto');
 const { createSaveLink, setCardStamps, sendMessageToCard, changeMessageOnCard, GOAL } = require('./wallet');
 const db = require('./db');
 const winback = require('./winback');
+const sales = require('./sales');
 
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 app.use(express.static('public'));
+// QR code library, served by us (no dependency on an outside website)
+app.get('/vendor/qrcode.js', (req, res) => res.sendFile(require.resolve('qrcode-generator')));
 
 // ---------- Login by PIN ----------
 // The PIN decides the role: OWNER_PIN = owner (everything), STAFF_PIN = staff (till only).
@@ -63,6 +66,8 @@ async function syncCard(customerId, stamps) {
 // ---------- Pages ----------
 app.get('/join', (req, res) => res.sendFile(__dirname + '/public/join.html'));
 app.get('/app', (req, res) => res.sendFile(__dirname + '/public/app.html'));
+// The customer's menu, opened from the "Voir le menu" button on their Wallet card
+app.get(['/m', '/m/:id'], (req, res) => res.sendFile(__dirname + '/public/menu.html'));
 app.get('/staff', (req, res) => res.redirect('/app#caisse'));
 app.get('/dashboard', (req, res) => res.redirect('/app#apercu'));
 
@@ -95,24 +100,42 @@ app.get('/api/customer/:id', staffOnly, (req, res) => {
   res.json({ firstName: c.first_name, stamps: c.stamps, rewards: c.rewards, goal: GOAL });
 });
 
+// A visit at the till: saves the order (if dishes were chosen) and adds a stamp when allowed
 app.post('/api/stamp', staffOnly, async (req, res) => {
   const id = String(req.body.customerId || '').trim();
   const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
   if (!customer) return res.status(404).json({ error: 'Client introuvable' });
-  if (customer.stamps >= GOAL) return res.status(400).json({ error: 'Carte pleine : offrez le plat' });
 
+  const order = sales.priceOrder(req.body.items);
+  if (order?.error) return res.status(400).json({ error: order.error });
+
+  // Can we add a stamp?
   const cooldown = Number(process.env.STAMP_COOLDOWN_MINUTES ?? 120);
   const recent = db.prepare(
     "SELECT 1 FROM visits WHERE customer_id = ? AND type = 'stamp' AND created_at > datetime('now', ?)"
   ).get(id, `-${cooldown} minutes`);
-  if (recent) return res.status(429).json({ error: `Déjà tamponné il y a moins de ${cooldown} min` });
+  let noStampReason = null;
+  if (customer.stamps >= GOAL) noStampReason = 'Carte pleine : offrez le plat.';
+  else if (recent) noStampReason = `Déjà tamponné il y a moins de ${cooldown} min.`;
 
-  const stamps = customer.stamps + 1;
-  db.prepare('UPDATE customers SET stamps = ? WHERE id = ?').run(stamps, id);
-  db.prepare("INSERT INTO visits (customer_id, type) VALUES (?, 'stamp')").run(id);
-  await syncCard(id, stamps);
+  // Nothing to do at all → error, as before
+  if (noStampReason && !order) return res.status(noStampReason.startsWith('Carte') ? 400 : 429).json({ error: noStampReason });
 
-  res.json({ firstName: customer.first_name, stamps, goal: GOAL });
+  let stamps = customer.stamps;
+  let visitId = null;
+  if (!noStampReason) {
+    stamps += 1;
+    db.prepare('UPDATE customers SET stamps = ? WHERE id = ?').run(stamps, id);
+    visitId = db.prepare("INSERT INTO visits (customer_id, type) VALUES (?, 'stamp')").run(id).lastInsertRowid;
+  }
+  if (order) sales.saveOrder(id, visitId, order);
+  if (!noStampReason) await syncCard(id, stamps);
+
+  res.json({
+    firstName: customer.first_name, stamps, goal: GOAL,
+    stamped: !noStampReason, noStampReason,
+    totalCents: order ? order.totalCents : null,
+  });
 });
 
 app.post('/api/redeem', staffOnly, async (req, res) => {
@@ -155,8 +178,9 @@ app.get('/api/owner/stats', ownerOnly, (req, res) => {
   const recent = db.prepare(`SELECT c.first_name AS firstName, v.type, v.created_at AS at
     FROM visits v JOIN customers c ON c.id = v.customer_id ORDER BY v.created_at DESC, v.id DESC LIMIT 8`).all();
 
-  const customers = db.prepare(`SELECT id, first_name AS firstName, stamps, rewards, created_at AS joined
-    FROM customers ORDER BY created_at DESC LIMIT 50`).all();
+  const customers = db.prepare(`SELECT c.id, c.first_name AS firstName, c.stamps, c.rewards, c.created_at AS joined,
+      COALESCE((SELECT SUM(total_cents) FROM orders WHERE customer_id = c.id), 0) AS spentCents
+    FROM customers c ORDER BY c.created_at DESC LIMIT 50`).all();
 
   const messages = db.prepare(`SELECT m.id, m.header, m.body, m.sent, m.ends_at AS endsAt, m.customer_id AS toId,
       m.created_at AS at, c.first_name AS toName
@@ -171,11 +195,17 @@ app.get('/api/owner/stats', ownerOnly, (req, res) => {
       ${sinceDays ? "AND v.created_at > datetime('now', ?)" : ''}`)
     .get(...(sinceDays ? [`-${sinceDays} days`] : [])).n;
 
-  const business = getBusiness();
+  // Everything below is calculated automatically from the orders entered at the till
+  const member30 = sales.memberRevenue(30);
+  const memberAll = sales.memberRevenue(0);
+  const returning30 = sales.returningRevenue(30);
   const value = {
-    avgTicket: business.avgTicket,
+    memberCents30: member30.cents,        // spent by card holders, last 30 days
+    memberOrders30: member30.orders,
+    memberCentsAll: memberAll.cents,      // since the start
+    returningCents30: returning30.cents,  // part from customers who came back
+    avgTicketCents: sales.autoAverageTicket(), // for an estimate when card orders are missing
     returnVisits30: returnVisits(30),
-    returnVisitsAll: returnVisits(0),
   };
 
   res.json({ goal: GOAL, totals, daily, recent, customers, messages, value });
@@ -265,6 +295,18 @@ app.delete('/api/owner/message/:id', ownerOnly, async (req, res) => {
   res.json({ removed: done });
 });
 
+// ---------- Addresses for the printed QR codes ----------
+app.get('/api/owner/links', ownerOnly, (req, res) => {
+  const base = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  res.json({
+    base,
+    menuUrl: `${base}/m`,
+    joinUrl: `${base}/join`,
+    // localhost only works on this computer: warn before printing
+    local: /localhost|127\.0\.0\.1/.test(base),
+  });
+});
+
 // ---------- Average bill (for "what the card brought you") ----------
 function getBusiness() {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'business'").get();
@@ -304,6 +346,8 @@ app.delete('/api/owner/winback/reminders/:id', ownerOnly, async (req, res) => {
 app.delete('/api/owner/winback/reminders', ownerOnly, async (req, res) => {
   res.json(await winback.deleteReminders('all'));
 });
+
+sales.register(app, { staffOnly, ownerOnly });
 
 winback.startScheduler();
 

@@ -4,6 +4,18 @@ const { api, credentials, ISSUER_ID } = require('./google');
 const PROGRAM_ID = `${ISSUER_ID}.zaatar_kitchen`;
 const GOAL = 8;
 
+// "Voir le menu" button on the card. BASE_URL = the address of this app (in .env)
+function menuLink(customerId) {
+  return {
+    uris: [{ id: 'menu', uri: `${process.env.BASE_URL || 'http://localhost:3000'}/m/${customerId}`, description: 'Voir le menu' }],
+  };
+}
+
+// Adds (or refreshes) the "Voir le menu" button on a card that already exists
+async function addMenuLink(customerId) {
+  await api('PATCH', `/loyaltyObject/${ISSUER_ID}.${customerId}`, { linksModuleData: menuLink(customerId) });
+}
+
 function createSaveLink(customerId, firstName) {
   const card = {
     id: `${ISSUER_ID}.${customerId}`,
@@ -16,6 +28,7 @@ function createSaveLink(customerId, firstName) {
     textModulesData: [
       { id: 'reward', header: 'Récompense', body: '8e visite : plat principal offert' },
     ],
+    linksModuleData: menuLink(customerId),
   };
 
   const token = jwt.sign(
@@ -70,4 +83,4 @@ async function changeMessageOnCard(customerId, messageId, offer) {
   return true;
 }
 
-module.exports = { createSaveLink, setCardStamps, sendMessageToCard, changeMessageOnCard, GOAL, PROGRAM_ID };
+module.exports = { createSaveLink, addMenuLink, setCardStamps, sendMessageToCard, changeMessageOnCard, GOAL, PROGRAM_ID };

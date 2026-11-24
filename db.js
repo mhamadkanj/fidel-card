@@ -51,4 +51,65 @@ db.exec(`
   )
 `);
 
+// Menu, and what each loyalty customer ordered (prices in cents to avoid rounding errors)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS menu_items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    category    TEXT NOT NULL DEFAULT 'Plats',
+    price_cents INTEGER NOT NULL,
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS orders (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id TEXT REFERENCES customers(id),
+    visit_id    INTEGER REFERENCES visits(id),
+    total_cents INTEGER NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS order_items (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id     INTEGER NOT NULL REFERENCES orders(id),
+    menu_item_id INTEGER REFERENCES menu_items(id),
+    name         TEXT NOT NULL,
+    price_cents  INTEGER NOT NULL,
+    qty          INTEGER NOT NULL
+  );
+`);
+
+// Added later: a short description for each dish
+try { db.exec('ALTER TABLE menu_items ADD COLUMN description TEXT'); } catch { /* already there */ }
+
+// Upgrade: orders can now be recorded without a loyalty card (customer_id empty).
+// Older databases had customer_id required, so the table is rebuilt once, keeping every order.
+const customerColumn = db.prepare('PRAGMA table_info(orders)').all().find((c) => c.name === 'customer_id');
+if (customerColumn && customerColumn.notnull) {
+  db.exec(`
+    PRAGMA foreign_keys = OFF;
+    PRAGMA legacy_alter_table = ON;
+    BEGIN;
+    CREATE TABLE orders_new (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id TEXT REFERENCES customers(id),
+      visit_id    INTEGER REFERENCES visits(id),
+      total_cents INTEGER NOT NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    INSERT INTO orders_new (id, customer_id, visit_id, total_cents, created_at)
+      SELECT id, customer_id, visit_id, total_cents, created_at FROM orders;
+    DROP TABLE orders;
+    ALTER TABLE orders_new RENAME TO orders;
+    COMMIT;
+    PRAGMA legacy_alter_table = OFF;
+    PRAGMA foreign_keys = ON;
+  `);
+  console.log('🔧 Database upgraded: orders without a card are now possible');
+}
+
+// Added later: who an order without a card was for (a name or a table number)
+try { db.exec('ALTER TABLE orders ADD COLUMN label TEXT'); } catch { /* already there */ }
+
 module.exports = db;
