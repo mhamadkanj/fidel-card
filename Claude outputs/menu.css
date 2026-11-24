@@ -1,0 +1,65 @@
+/* ---------- customer menu (opened from the Wallet card) ---------- */
+body.guest { max-width: 560px; margin: 0 auto; padding: 0 0 calc(32px + env(safe-area-inset-bottom)); }
+.g-head { padding: calc(22px + env(safe-area-inset-top)) 20px 8px; }
+.g-head h1 { font-family: var(--font-display); font-weight: 400; font-size: 44px; line-height: 1; margin: 18px 0 0; }
+
+.g-card {
+  margin: 16px 20px 6px; background: var(--zaatar); color: #c8cfb9; border-radius: 18px;
+  padding: 16px 18px; display: grid; gap: 12px;
+}
+.g-hello { margin: 0; font-family: var(--font-display); font-size: 22px; color: var(--enamel); }
+.g-left { margin: 2px 0 0; font-size: 15px; }
+.g-card .stamps.mini { grid-template-columns: repeat(8, minmax(0, 28px)); gap: 6px; }
+.g-card .stamps.mini .slot.on .ink { border-width: 2.5px; }
+
+.g-cats {
+  position: sticky; top: 0; z-index: 5; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none;
+  background: var(--sage); padding: 12px 12px 0; border-bottom: 1px solid var(--line);
+}
+.g-cats::-webkit-scrollbar { display: none; }
+.g-cats .mb-cat-btn { padding: 10px 12px 12px; font-size: 16px; }
+
+.g-list { padding: 4px 20px 0; }
+.g-section { scroll-margin-top: 64px; padding-top: 18px; }
+.g-section h2 { font-family: var(--font-display); font-weight: 400; font-size: 26px; margin: 0 0 8px; }
+.g-dish {
+  appearance: none; border: 0; background: none; cursor: pointer; width: 100%; text-align: left;
+  display: grid; grid-template-columns: 60px 1fr auto; gap: 14px; align-items: center;
+  padding: 14px 0; border-bottom: 1px solid var(--line); font-family: var(--font-ui); color: var(--ink);
+}
+.g-dish .plate { width: 60px; }
+.g-dish .plate > span { font-size: 17px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .05), 0 0 0 4px var(--enamel), 0 0 0 5px var(--line); }
+.g-dish-text { display: grid; gap: 3px; min-width: 0; }
+.g-dish-name { font-weight: 600; font-size: 17px; }
+.g-dish-desc { color: var(--muted); font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.g-dish-price { font-family: var(--font-display); font-size: 19px; white-space: nowrap; }
+.g-pop { justify-self: start; font-size: 11px; font-weight: 700; color: var(--sumac); background: var(--sumac-soft); border-radius: 999px; padding: 2px 8px; }
+.g-loading, .g-foot { color: var(--muted); font-size: 14px; text-align: center; }
+.g-foot { margin-top: 28px; }
+
+/* dish detail: a sheet that slides up */
+.g-sheet { position: fixed; inset: 0; z-index: 20; }
+.g-backdrop { position: absolute; inset: 0; background: rgba(31, 36, 24, .45); animation: fade .25s ease; }
+.g-panel {
+  position: absolute; left: 0; right: 0; bottom: 0; max-width: 560px; margin: 0 auto;
+  background: var(--sage); border-radius: 26px 26px 0 0;
+  padding: 26px 22px calc(26px + env(safe-area-inset-bottom));
+  display: grid; justify-items: center; gap: 16px; text-align: center;
+  animation: rise .35s cubic-bezier(.2, .9, .3, 1);
+}
+.g-close {
+  position: absolute; top: 14px; right: 14px; appearance: none; cursor: pointer;
+  width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--enamel); display: grid; place-items: center;
+}
+.g-close svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.g-panel .plate.big { width: 190px; }
+.g-panel .plate.big > span { font-size: 54px; }
+@keyframes rise { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .g-panel, .g-backdrop { animation: none; } }
+
+.g-table { margin: 8px 0 0; font-family: var(--font-display); font-size: 18px; color: var(--zaatar); }
+.g-join { margin: 28px 20px 0; background: var(--enamel); border-radius: 18px; padding: 20px; display: grid; gap: 8px; }
+.g-join p { margin: 0; color: var(--muted); font-size: 15px; }
+.g-join .g-join-title { font-family: var(--font-display); font-size: 22px; color: var(--ink); }
+.g-join .btn { margin-top: 6px; text-decoration: none; }

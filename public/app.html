@@ -8,6 +8,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Young+Serif&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/receipt.css">
 </head>
 <body class="staff owner">
   <section class="lock" id="lock">
@@ -31,44 +32,61 @@
     <aside class="side">
       <div class="side-brand"><span class="mark" aria-hidden="true">ZK</span><span>Zaatar Kitchen<small id="roleLabel"></small></span></div>
       <nav class="side-nav" aria-label="Sections">
+        <button class="nav-group" type="button" aria-expanded="true"><span class="ng-label">Au quotidien</span><span class="ng-mini" aria-hidden="true"></span><svg class="ng-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button>
         <a href="#caisse" data-view="caisse">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 16h3"/></svg>
           <span>Caisse</span>
+        </a>
+        <a href="#commandes" data-view="commandes">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/><path d="M9 2v4M15 2v4"/></svg>
+          <span>Commandes</span>
+          <span class="nav-badge" id="ordersBadge" hidden></span>
         </a>
         <a href="#menu" data-view="menu">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 1.5-3 4-3 7v3h3"/></svg>
           <span>Menu</span>
         </a>
-        <a href="#apercu" data-view="apercu" data-owner>
+        <button class="nav-group" type="button" aria-expanded="true"><span class="ng-label">Pilotage</span><span class="ng-mini" aria-hidden="true"></span><svg class="ng-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button>
+        <a href="#apercu" data-view="apercu">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
           <span>Aperçu</span>
         </a>
-        <a href="#ventes" data-view="ventes" data-owner>
+        <a href="#ventes" data-view="ventes" data-more>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/></svg>
           <span>Ventes</span>
         </a>
-        <a href="#clients" data-view="clients" data-owner data-more>
+        <a href="#clients" data-view="clients" data-more>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.2A6.5 6.5 0 0 1 21.5 20"/></svg>
           <span>Clients</span>
         </a>
-        <a href="#offres" data-view="offres" data-owner data-more>
+        <button class="nav-group" type="button" aria-expanded="true"><span class="ng-label">Marketing</span><span class="ng-mini" aria-hidden="true"></span><svg class="ng-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button>
+        <a href="#offres" data-view="offres" data-more>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4l12 5V5L4 10Z"/><path d="M8 15v4h3"/><path d="M19 9a3 3 0 0 1 0 6"/></svg>
           <span>Offres</span>
         </a>
-        <a href="#relances" data-view="relances" data-owner data-more>
+        <a href="#relances" data-view="relances" data-more>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/><path d="M12 8v4l3 2"/></svg>
           <span>Relances</span>
           <span class="nav-badge" id="dueBadge" hidden></span>
         </a>
-        <a href="#plats" data-view="plats" data-owner data-more>
+        <button class="nav-group" type="button" aria-expanded="true"><span class="ng-label">Réglages</span><span class="ng-mini" aria-hidden="true"></span><svg class="ng-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button>
+        <a href="#plats" data-view="plats" data-more>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h10M4 18h7"/><path d="m16 15 2 2 4-4"/></svg>
           <span>Plats</span>
         </a>
-        <a href="#qr" data-view="qr" data-owner data-more>
+        <a href="#ticket" data-view="ticket" data-more>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
+          <span>Ticket</span>
+        </a>
+        <a href="#qr" data-view="qr" data-more>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2"/></svg>
           <span>QR codes</span>
         </a>
-        <button class="more-btn" type="button" id="moreBtn" aria-expanded="false" data-owner>
+        <a href="#equipe" data-view="equipe" data-more>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/></svg>
+          <span>Équipe</span>
+        </a>
+        <button class="more-btn" type="button" id="moreBtn" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>
           <span>Plus</span>
         </button>
@@ -128,6 +146,11 @@
                 </div>
               </div>
 
+              <button class="usual" type="button" id="usualBtn" hidden>
+                <span class="usual-label">Comme d'habitude</span>
+                <span class="usual-dishes" id="usualDishes"></span>
+              </button>
+
               <div class="order">
                 <div class="cat-tabs" id="catTabs" role="group" aria-label="Catégories"></div>
                 <div class="dish-grid" id="dishGrid"></div>
@@ -147,6 +170,21 @@
             <p class="msg" id="msg"></p>
           </section>
         </div>
+      </section>
+
+      <!-- ============ COMMANDES (cashier) ============ -->
+      <section class="view" id="view-commandes" hidden>
+        <header class="view-head view-head-row">
+          <div>
+            <h1>Commandes</h1>
+            <p id="ordersSub">Les commandes prises par toute l'équipe arrivent ici.</p>
+          </div>
+          <div class="segmented" id="ordersScope" role="group" aria-label="Afficher">
+            <button type="button" data-scope="open" aria-pressed="true">À encaisser <span class="seg-count" id="openCount"></span></button>
+            <button type="button" data-scope="paid" aria-pressed="false">Encaissées aujourd'hui</button>
+          </div>
+        </header>
+        <div class="order-board" id="orderBoard" aria-live="polite"></div>
       </section>
 
       <!-- ============ MENU (for everyone) ============ -->
@@ -200,19 +238,69 @@
               <input id="mbFor" maxlength="40" placeholder="Nom ou table (ex. Table 4)" autocomplete="off">
             </label>
             <button class="btn" type="submit" id="mbSave">Enregistrer la commande</button>
+            <button class="link-btn mb-cancel-add" type="button" id="mbCancelAdd" hidden>Annuler l'ajout</button>
           </form>
           <p class="msg mb-msg" id="mbMsg"></p>
         </section>
       </section>
 
       <!-- ============ APERÇU ============ -->
-      <section class="view" id="view-apercu">
-        <header class="view-head">
-          <h1>Aperçu</h1>
-          <p>Comment votre carte de fidélité fait revenir vos clients.</p>
+      <section class="view" id="view-apercu" hidden>
+        <header class="view-head view-head-row">
+          <div>
+            <h1>Bonjour</h1>
+            <p id="today"></p>
+          </div>
+          <p class="live" aria-live="polite"><span class="live-dot" aria-hidden="true"></span><span id="updated">À jour</span></p>
         </header>
 
-        <section class="value-card" aria-live="polite">
+        <section class="kpis" aria-label="Cette semaine">
+          <div class="kpi">
+            <span class="kpi-label">Visites</span>
+            <span class="kpi-value" id="kVisits">–</span>
+            <span class="kpi-delta" id="kVisitsD"></span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Nouveaux clients</span>
+            <span class="kpi-value" id="kNew">–</span>
+            <span class="kpi-delta" id="kNewD"></span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Dépensé par vos clients fidèles</span>
+            <span class="kpi-value" id="kMoney">–</span>
+            <span class="kpi-delta" id="kMoneyD"></span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Taux de retour</span>
+            <span class="kpi-value" id="kRate">–</span>
+            <span class="kpi-delta neutral">des clients sont revenus au moins une fois</span>
+          </div>
+        </section>
+
+        <div class="cols">
+          <section class="pane chart-pane">
+            <div class="pane-head">
+              <div>
+                <h2>Les 14 derniers jours</h2>
+                <p class="sub" id="chartSub">Visites par jour</p>
+              </div>
+              <div class="segmented small" id="chartMetric" role="group" aria-label="Afficher">
+                <button type="button" data-metric="visits" aria-pressed="true">Visites</button>
+                <button type="button" data-metric="revenue" aria-pressed="false">Chiffre d'affaires</button>
+              </div>
+            </div>
+            <div class="chart" id="chart" role="img" aria-label="Visites par jour sur 14 jours"></div>
+            <div class="tip" id="tip" hidden></div>
+          </section>
+
+          <section class="pane">
+            <h2>À faire</h2>
+            <ul class="todo" id="todo"></ul>
+          </section>
+        </div>
+
+        <div class="cols">
+        <section class="value-card pane" aria-live="polite">
           <div class="value-main">
             <span class="value-label" id="vLabel">Ce que vos clients fidèles ont dépensé ces 30 derniers jours</span>
             <span class="value-amount" id="vAmount">–</span>
@@ -224,20 +312,6 @@
           </div>
         </section>
 
-        <section class="tiles" aria-label="Chiffres clés">
-          <div class="tile"><span class="tile-label">Clients inscrits</span><span class="tile-value" id="tCustomers">–</span></div>
-          <div class="tile"><span class="tile-label">Visites sur 7 jours</span><span class="tile-value" id="tWeek">–</span></div>
-          <div class="tile"><span class="tile-label">Clients revenus</span><span class="tile-value" id="tReturning">–</span></div>
-          <div class="tile"><span class="tile-label">Plats offerts</span><span class="tile-value" id="tRewards">–</span></div>
-        </section>
-
-        <div class="cols">
-          <section class="pane chart-pane">
-            <h2>Visites par jour</h2>
-            <p class="sub">Les 14 derniers jours</p>
-            <div class="chart" id="chart" role="img" aria-label="Visites par jour sur 14 jours"></div>
-            <div class="tip" id="tip" hidden></div>
-          </section>
           <section class="pane">
             <h2>Activité récente</h2>
             <ul class="feed" id="feed"></ul>
@@ -434,6 +508,13 @@
                 <label class="field"><span>Catégorie</span><input id="dCategory" maxlength="30" list="categoryList" placeholder="Plats"></label>
                 <label class="field"><span>Prix</span><span class="value-input"><input id="dPrice" inputmode="decimal" placeholder="14,50"><span>€</span></span></label>
               </div>
+              <label class="field"><span>TVA</span>
+                <select id="dVat">
+                  <option value="10">10 % : plat ou boisson sans alcool, sur place</option>
+                  <option value="5.5">5,5 % : à emporter, consommation différée</option>
+                  <option value="20">20 % : boisson alcoolisée</option>
+                </select>
+              </label>
               <label class="field"><span>Description <small class="optional">facultatif</small></span><textarea id="dDesc" maxlength="160" rows="2" placeholder="Agneau et poulet grillés, riz aux vermicelles, salade."></textarea></label>
               <datalist id="categoryList"></datalist>
               <button class="btn primary wide" type="submit" id="dSubmit">Ajouter au menu</button>
@@ -444,6 +525,41 @@
           <section class="pane">
             <h2>Votre menu</h2>
             <div id="menuList"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ============ TICKET (settings) ============ -->
+      <section class="view" id="view-ticket" hidden>
+        <header class="view-head">
+          <h1>Ticket</h1>
+          <p>Ce qui apparaît sur les tickets imprimés et sur ceux envoyés sur la carte de fidélité.</p>
+        </header>
+        <div class="cols ticket-cols">
+          <section class="pane">
+            <h2>Votre restaurant</h2>
+            <form class="offer-form" id="ticketForm">
+              <label class="field"><span>Nom</span><input id="tName" maxlength="60"></label>
+              <label class="field"><span>Adresse</span><textarea id="tAddress" maxlength="160" rows="2"></textarea></label>
+              <div class="two">
+                <label class="field"><span>SIRET</span><input id="tSiret" maxlength="20" inputmode="numeric" placeholder="14 chiffres"></label>
+                <label class="field"><span>N° de TVA <small class="optional">facultatif</small></span><input id="tVat" maxlength="20" placeholder="FR00123456789"></label>
+              </div>
+              <label class="field"><span>Message en bas du ticket</span><input id="tFooter" maxlength="120"></label>
+              <label class="switch-row">
+                <input type="checkbox" id="tAuto">
+                <span><strong>Envoyer le ticket sur la carte automatiquement</strong>
+                <small>Après chaque commande d'un client fidèle. Sans notification : le client le retrouve dans sa carte.</small></span>
+              </label>
+              <button class="btn primary wide" type="submit">Enregistrer</button>
+              <p class="msg" id="tMsg" aria-live="polite"></p>
+            </form>
+            <p class="fine-print">En France, le ticket est remis sur demande, et la note est obligatoire à partir de 25 € TTC. La TVA de chaque plat se règle dans Plats.</p>
+          </section>
+          <section class="pane ticket-preview-pane">
+            <h2>Aperçu</h2>
+            <p class="sub">Change pendant que vous écrivez.</p>
+            <div class="ticket-preview" id="ticketPreview"></div>
           </section>
         </div>
       </section>
@@ -494,6 +610,50 @@
         </div>
       </section>
 
+      <!-- ============ ÉQUIPE (owner) ============ -->
+      <section class="view" id="view-equipe" hidden>
+        <header class="view-head">
+          <h1>Équipe</h1>
+          <p>Chaque personne a son propre code PIN et ne voit que les parties que vous lui donnez.</p>
+        </header>
+
+        <div class="cols team-cols">
+          <section class="pane">
+            <h2>Qui a accès</h2>
+            <ul class="team-list" id="teamList"></ul>
+          </section>
+
+          <section class="pane">
+            <h2 id="memberTitle">Ajouter une personne</h2>
+            <form id="memberForm" class="offer-form" autocomplete="off">
+              <label class="field"><span>Prénom</span><input id="mName" maxlength="40" placeholder="Sarah"></label>
+
+              <fieldset class="field access" id="mAccess">
+                <legend>Rôle</legend>
+                <div class="presets" id="mPresets">
+                  <button type="button" data-preset="caisse">Serveur</button>
+                  <button type="button" data-preset="caisse,commandes,tickets,reglages">Caissier</button>
+                  <button type="button" data-preset="pilotage,marketing">Business et marketing</button>
+                </div>
+                <div class="perm-list" id="mPerms"></div>
+              </fieldset>
+
+              <label class="field"><span id="mPinLabel">Code PIN (4 à 6 chiffres)</span>
+                <span class="pin-row">
+                  <input id="mPin" inputmode="numeric" maxlength="6" pattern="[0-9]*" placeholder="Ex. 4826">
+                  <button class="btn quiet" type="button" id="mGen">Générer</button>
+                </span>
+              </label>
+
+              <button class="btn primary wide" type="submit" id="mSave">Ajouter</button>
+              <button class="btn quiet wide" type="button" id="mCancel" hidden>Annuler</button>
+              <p class="msg" id="memberMsg" aria-live="polite"></p>
+            </form>
+            <p class="fine-print">Donnez le code en main propre. Les codes sont enregistrés chiffrés : personne, pas même vous, ne peut les relire. Si quelqu'un l'oublie, choisissez-en un nouveau.</p>
+          </section>
+        </div>
+      </section>
+
       <!-- ============ CLIENTS ============ -->
       <section class="view" id="view-clients" hidden>
         <header class="view-head view-head-row">
@@ -521,9 +681,34 @@
   </div>
 
   <div class="print-sheet" id="printSheet" aria-hidden="true"></div>
+  <div class="print-sheet receipt-print" id="receiptPrint" aria-hidden="true"></div>
+
+  <!-- Ticket window: opens after an order, or from Ventes -->
+  <dialog class="receipt-dialog" id="receiptDialog" aria-labelledby="rdTitle">
+    <div class="rd-stage">
+      <div class="rd-printer" aria-hidden="true"><span class="rd-slot"></span></div>
+      <div class="rd-feed" id="rdFeed"></div>
+      <div class="rd-bigqr" id="rdBigQr" hidden>
+        <div class="rd-bigqr-code" id="rdBigQrCode"></div>
+        <p>Le client scanne ce code avec l'appareil photo de son téléphone pour garder son ticket.</p>
+      </div>
+    </div>
+    <div class="rd-side">
+      <h2 id="rdTitle">Ticket</h2>
+      <p class="rd-sub" id="rdSub"></p>
+      <div class="rd-actions">
+        <button class="btn primary wide" type="button" id="rdPrint">Imprimer</button>
+        <button class="btn wide" type="button" id="rdSend" hidden>Envoyer sur la carte</button>
+        <button class="btn wide" type="button" id="rdQr" aria-pressed="false">Montrer le QR au client</button>
+      </div>
+      <p class="msg" id="rdMsg" aria-live="polite"></p>
+      <button class="btn quiet wide" type="button" id="rdClose">Fermer</button>
+    </div>
+  </dialog>
 
   <script src="/vendor/qrcode.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="/receipt-render.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

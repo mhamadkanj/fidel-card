@@ -13,25 +13,25 @@ function priceOrder(items) {
     if (!(q >= 1 && q <= 50)) return { error: 'Quantité invalide.' };
     const dish = db.prepare('SELECT * FROM menu_items WHERE id = ? AND active = 1').get(id);
     if (!dish) return { error: 'Un plat de la commande n\'existe plus.' };
-    lines.push({ menuItemId: dish.id, name: dish.name, priceCents: dish.price_cents, qty: q });
+    lines.push({ menuItemId: dish.id, name: dish.name, priceCents: dish.price_cents, qty: q, vatRate: dish.vat_rate ?? 10 });
   }
   return { lines, totalCents: lines.reduce((sum, l) => sum + l.priceCents * l.qty, 0) };
 }
 
-function saveOrder(customerId, visitId, order, label = null) {
-  const { lastInsertRowid } = db.prepare('INSERT INTO orders (customer_id, visit_id, total_cents, label) VALUES (?, ?, ?, ?)')
-    .run(customerId, visitId, order.totalCents, label);
-  const insert = db.prepare('INSERT INTO order_items (order_id, menu_item_id, name, price_cents, qty) VALUES (?, ?, ?, ?, ?)');
-  order.lines.forEach((l) => insert.run(lastInsertRowid, l.menuItemId, l.name, l.priceCents, l.qty));
+function saveOrder(customerId, visitId, order, label = null, staffId = null) {
+  const { lastInsertRowid } = db.prepare("INSERT INTO orders (customer_id, visit_id, total_cents, label, staff_id, status) VALUES (?, ?, ?, ?, ?, 'open')")
+    .run(customerId, visitId, order.totalCents, label, staffId);
+  const insert = db.prepare('INSERT INTO order_items (order_id, menu_item_id, name, price_cents, qty, vat_rate) VALUES (?, ?, ?, ?, ?, ?)');
+  order.lines.forEach((l) => insert.run(lastInsertRowid, l.menuItemId, l.name, l.priceCents, l.qty, l.vatRate));
   return lastInsertRowid;
 }
 
 // An order is "from a returning customer" if it's on a later day than their first visit
 const RETURNING = `date(o.created_at) > (SELECT date(MIN(created_at)) FROM visits WHERE customer_id = o.customer_id)`;
 
-function register(app, { staffOnly, ownerOnly }) {
+function register(app, { need }) {
   // ----- Menu for the till -----
-  app.get('/api/menu', staffOnly, (req, res) => {
+  app.get('/api/menu', need(['caisse', 'reglages']), (req, res) => {
     // The 3 best sellers of the last 30 days get a "Populaire" badge
     const popular = new Set(db.prepare(`SELECT oi.menu_item_id AS id FROM order_items oi JOIN orders o ON o.id = oi.order_id
       WHERE o.created_at > datetime('now', '-30 days') AND oi.menu_item_id IS NOT NULL
@@ -59,19 +59,19 @@ function register(app, { staffOnly, ownerOnly }) {
   });
 
   // ----- Order without a loyalty card -----
-  app.post('/api/order', staffOnly, (req, res) => {
+  app.post('/api/order', need('caisse'), (req, res) => {
     const label = String(req.body.label || '').trim().slice(0, 40);
     const order = priceOrder(req.body.items);
     if (!order) return res.status(400).json({ error: 'Choisissez au moins un plat.' });
     if (order.error) return res.status(400).json({ error: order.error });
     if (!label) return res.status(400).json({ error: 'Indiquez pour qui est la commande : un prénom ou un numéro de table.' });
-    saveOrder(null, null, order, label);
-    res.json({ totalCents: order.totalCents, label });
+    const orderId = saveOrder(null, null, order, label, req.member.id);
+    res.json({ orderId, totalCents: order.totalCents, label });
   });
 
   // ----- Menu management (owner) -----
-  app.get('/api/owner/menu', ownerOnly, (req, res) => {
-    res.json(db.prepare('SELECT id, name, category, description, price_cents AS priceCents, active FROM menu_items WHERE active >= 0 ORDER BY category, name').all());
+  app.get('/api/owner/menu', need('reglages'), (req, res) => {
+    res.json(db.prepare('SELECT id, name, category, description, price_cents AS priceCents, vat_rate AS vatRate, active FROM menu_items WHERE active >= 0 ORDER BY category, name').all());
   });
 
   function readDish(body) {
@@ -81,33 +81,37 @@ function register(app, { staffOnly, ownerOnly }) {
     const priceCents = toCents(body.price);
     if (!name) return { error: 'Donnez un nom au plat.' };
     if (!(priceCents > 0 && priceCents < 100000)) return { error: 'Indiquez un prix entre 0,01 et 999 €.' };
-    return { name, category, priceCents, description };
+    // VAT: 10 % (on site) unless the owner picks 5.5 % or 20 % (alcohol)
+    const vatRate = body.vatRate === undefined ? undefined : Number(body.vatRate);
+    if (vatRate !== undefined && ![10, 5.5, 20].includes(vatRate)) return { error: 'Taux de TVA invalide.' };
+    return { name, category, priceCents, description, vatRate };
   }
 
-  app.post('/api/owner/menu', ownerOnly, (req, res) => {
+  app.post('/api/owner/menu', need('reglages'), (req, res) => {
     const d = readDish(req.body);
     if (d.error) return res.status(400).json({ error: d.error });
-    db.prepare('INSERT INTO menu_items (name, category, price_cents, description) VALUES (?, ?, ?, ?)').run(d.name, d.category, d.priceCents, d.description);
+    db.prepare('INSERT INTO menu_items (name, category, price_cents, description, vat_rate) VALUES (?, ?, ?, ?, ?)')
+      .run(d.name, d.category, d.priceCents, d.description, d.vatRate ?? 10);
     res.json({ ok: true });
   });
 
-  app.put('/api/owner/menu/:id', ownerOnly, (req, res) => {
+  app.put('/api/owner/menu/:id', need('reglages'), (req, res) => {
     const d = readDish(req.body);
     if (d.error) return res.status(400).json({ error: d.error });
     const active = req.body.active === false ? 0 : 1;
-    db.prepare('UPDATE menu_items SET name = ?, category = ?, price_cents = ?, description = ?, active = ? WHERE id = ?')
-      .run(d.name, d.category, d.priceCents, d.description, active, req.params.id);
+    db.prepare('UPDATE menu_items SET name = ?, category = ?, price_cents = ?, description = ?, active = ?, vat_rate = COALESCE(?, vat_rate) WHERE id = ?')
+      .run(d.name, d.category, d.priceCents, d.description, active, d.vatRate ?? null, req.params.id);
     res.json({ ok: true });
   });
 
   // Removing a dish hides it (active = -1) so past orders keep their history
-  app.delete('/api/owner/menu/:id', ownerOnly, (req, res) => {
+  app.delete('/api/owner/menu/:id', need('reglages'), (req, res) => {
     db.prepare('UPDATE menu_items SET active = -1 WHERE id = ?').run(req.params.id);
     res.json({ ok: true });
   });
 
   // ----- Sales analytics (owner) -----
-  app.get('/api/owner/sales', ownerOnly, (req, res) => {
+  app.get('/api/owner/sales', need('pilotage'), (req, res) => {
     const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
     const since = `-${days} days`;
     const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -160,9 +164,9 @@ function register(app, { staffOnly, ownerOnly }) {
 
     // Latest orders: who (card holder's first name, or the name/table typed at the till), what, how much
     const recentOrders = db.prepare(`SELECT o.id, o.created_at AS at, o.total_cents AS totalCents,
-        c.first_name AS firstName, o.label,
+        c.first_name AS firstName, o.label, t.name AS byName,
         (SELECT GROUP_CONCAT(qty || ' × ' || name, ', ') FROM order_items WHERE order_id = o.id) AS dishes
-      FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
+      FROM orders o LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN team t ON t.id = o.staff_id
       WHERE o.created_at > datetime('now', ?) ORDER BY o.created_at DESC, o.id DESC LIMIT 15`).all(since);
 
     res.json({ days, grouping, totals, returning, members, recentOrders, series, byHour, topDishes, topCustomers, categories });

@@ -1,0 +1,57 @@
+/* The ticket itself: a strip of till paper, 80 mm wide when printed */
+.receipt {
+  --paper: #fffefa;
+  --ink-r: #23291b;
+  --rule: #cfd3c4;
+  width: 100%; max-width: 320px; margin: 0 auto;
+  background: var(--paper); color: var(--ink-r);
+  padding: 22px 20px 30px;
+  font-family: 'Figtree', system-ui, sans-serif; font-size: 13.5px; line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  /* torn bottom edge */
+  -webkit-mask: linear-gradient(#000 0 0) top / 100% calc(100% - 8px) no-repeat,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 12px 8px repeat-x;
+          mask: linear-gradient(#000 0 0) top / 100% calc(100% - 8px) no-repeat,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 12px 8px repeat-x;
+}
+.receipt p { margin: 0; }
+.r-head { text-align: center; display: grid; gap: 4px; padding-bottom: 14px; border-bottom: 1px dashed var(--rule); }
+.r-name { margin: 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 21px; line-height: 1.15; }
+.r-address, .r-ids { white-space: pre-line; color: #59614d; font-size: 12.5px; }
+.r-meta { padding: 12px 0; border-bottom: 1px dashed var(--rule); font-size: 12.5px; color: #59614d; display: grid; gap: 2px; }
+.r-row { display: flex; justify-content: space-between; gap: 12px; }
+.r-items { padding: 12px 0; display: grid; gap: 8px; border-bottom: 1px dashed var(--rule); }
+.r-item { display: grid; grid-template-columns: 28px 1fr auto; column-gap: 6px; align-items: baseline; }
+.r-qty { color: #59614d; }
+.r-price { text-align: right; }
+.r-unit { grid-column: 2; color: #7a8270; font-size: 12px; }
+.r-total { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 0 6px; font-weight: 600; }
+.r-total strong { font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 26px; }
+.r-vat { display: grid; gap: 2px; padding-bottom: 12px; border-bottom: 1px dashed var(--rule); font-size: 12.5px; color: #59614d; }
+.r-card { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: #eef1e8; display: grid; gap: 2px; font-size: 12.5px; }
+.r-card strong { font-size: 13.5px; }
+.r-keep { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: center; margin-top: 14px; font-size: 12.5px; color: #59614d; }
+.r-qr svg { display: block; width: 76px; height: 76px; }
+.r-footer { text-align: center; margin-top: 16px !important; font-family: 'Young Serif', Georgia, serif; font-size: 15px; }
+.r-legal { text-align: center; margin-top: 8px !important; font-size: 11px; color: #8a917f; }
+
+/* Printing: only the ticket, on 80 mm till paper (also fine on A4) */
+@page receipt { margin: 0; }
+@media print {
+  .receipt-print { page: receipt; display: block !important; }
+  .receipt-print .receipt {
+    width: 72mm; max-width: none; margin: 0 auto; padding: 4mm 2mm 6mm;
+    font-size: 9pt; -webkit-mask: none; mask: none;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .receipt-print .r-name { font-size: 14pt; }
+  .receipt-print .r-total strong { font-size: 16pt; }
+  .receipt-print .r-qr svg { width: 22mm; height: 22mm; }
+  .receipt-print .r-keep { grid-template-columns: 22mm 1fr; }
+}
+.receipt-print { display: none; }
+@media print { .print-sheet:empty { display: none !important; } }
+@media print {
+  html, body { display: block !important; min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; }
+  .receipt-print { margin: 0 !important; }
+}

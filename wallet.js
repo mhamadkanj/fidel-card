@@ -83,4 +83,20 @@ async function changeMessageOnCard(customerId, messageId, offer) {
   return true;
 }
 
-module.exports = { createSaveLink, addMenuLink, setCardStamps, sendMessageToCard, changeMessageOnCard, GOAL, PROGRAM_ID };
+// The receipt on the card: a "Mon dernier ticket" link under "Voir le menu", and a short
+// message that replaces the previous ticket message. messageType TEXT = no notification,
+// so it doesn't use one of the 3 daily notifications Google allows.
+async function sendReceiptToCard(customerId, { url, header, body }) {
+  const cardId = `${ISSUER_ID}.${customerId}`;
+  const links = menuLink(customerId);
+  links.uris.push({ id: 'receipt', uri: url, description: 'Mon dernier ticket' });
+  await api('PATCH', `/loyaltyObject/${cardId}`, { linksModuleData: links });
+  const replaced = await changeMessageOnCard(customerId, 'receipt', { header, body });
+  if (!replaced) {
+    await api('POST', `/loyaltyObject/${cardId}/addMessage`, {
+      message: { id: 'receipt', header, body, messageType: 'TEXT' },
+    });
+  }
+}
+
+module.exports = { sendReceiptToCard, createSaveLink, addMenuLink, setCardStamps, sendMessageToCard, changeMessageOnCard, GOAL, PROGRAM_ID };

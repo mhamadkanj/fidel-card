@@ -3,14 +3,19 @@ const pin = $('pin');
 const MAX_PIN = 8;
 
 // ---------- server calls ----------
+// After login the server gives a session token; the PIN itself is never kept.
+let token = sessionStorage.getItem('token') || '';
+let me = null;
+let addTarget = null; // { id, name } of an open order being completed from the Menu // the person logged in: { name, isOwner, perms }
+
 async function call(method, url, body) {
   const res = await fetch(url, {
     method,
-    headers: { 'Content-Type': 'application/json', 'x-pin': pin.value },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !$('app').hidden) lock('Code PIN incorrect. Entrez-le à nouveau.');
+  if (res.status === 401 && me) lock('Session terminée. Entrez votre code PIN.');
   if (!res.ok) throw new Error(data.error || 'Erreur du serveur');
   return data;
 }
@@ -21,8 +26,10 @@ function drawDots() {
 }
 
 function lock(message) {
-  sessionStorage.removeItem('pin');
-  role = null;
+  if (token) fetch('/api/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  token = '';
+  me = null;
+  sessionStorage.removeItem('token');
   stopScan();
   if (typeof clearCustomer === 'function') { clearCart(); clearCustomer(); }
   pin.value = '';
@@ -32,21 +39,33 @@ function lock(message) {
   $('lockMsg').textContent = message || '';
 }
 
+function enter(member) {
+  me = member;
+  applyAccess();
+  $('lock').hidden = true;
+  $('app').hidden = false;
+  showView();
+  if (can('caisse') || can('reglages')) loadMenu();
+  if (can('pilotage') || can('marketing')) loadStats();
+  if (can('marketing')) loadWinback();
+  refreshOrdersBadge();
+}
+
 async function tryLogin() {
   if (!pin.value) return;
   try {
-    const r = await call('POST', '/api/login');
-    role = r.role;
-    sessionStorage.setItem('pin', pin.value);
-    applyRole();
-    $('lock').hidden = true;
-    $('app').hidden = false;
-    showView();
-    loadMenu();
-    if (role === 'owner') {
-      loadStats();
-      loadWinback();
-    }
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: pin.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erreur du serveur');
+    token = data.token;
+    sessionStorage.setItem('token', token);
+    pin.value = '';
+    drawDots();
+    enter(data.member);
   } catch (err) {
     $('dots').classList.remove('shake');
     void $('dots').offsetWidth;
@@ -77,28 +96,52 @@ document.addEventListener('keydown', (e) => {
 });
 $('lockBtn').addEventListener('click', () => lock());
 
-// ---------- sections (sidebar menu) ----------
-const VIEWS = ['caisse', 'menu', 'apercu', 'ventes', 'clients', 'offres', 'relances', 'plats', 'qr'];
-const OWNER_VIEWS = ['apercu', 'ventes', 'clients', 'offres', 'relances', 'plats', 'qr'];
-let role = null;
+// ---------- sections: each person only sees what the owner gave them ----------
+const VIEWS = ['caisse', 'commandes', 'menu', 'apercu', 'ventes', 'clients', 'offres', 'relances', 'plats', 'ticket', 'qr', 'equipe'];
+const VIEW_PERM = {
+  caisse: ['caisse'], commandes: ['commandes'], menu: ['caisse', 'reglages'],
+  apercu: ['pilotage'], ventes: ['pilotage'], clients: ['pilotage'],
+  offres: ['marketing'], relances: ['marketing'],
+  plats: ['reglages'], ticket: ['reglages'], qr: ['reglages'],
+  equipe: ['equipe'],
+};
+const can = (perm) => !!me && (me.isOwner || me.perms.includes(perm));
+const canView = (view) => VIEW_PERM[view].some(can);
 
-// Staff only see the till; the owner sees everything
-function applyRole() {
-  document.querySelectorAll('.side-nav [data-owner]').forEach((a) => { a.hidden = role !== 'owner'; });
-  $('roleLabel').textContent = role === 'owner' ? 'Gérant' : 'Équipe';
-  document.querySelector('.shell').classList.toggle('staff-only', role !== 'owner');
+function applyAccess() {
+  const nav = document.querySelector('.side-nav');
+  // remember once which links go under "Plus" on phones
+  nav.querySelectorAll('a').forEach((a) => {
+    if (a.dataset.moreOriginal === undefined) a.dataset.moreOriginal = a.hasAttribute('data-more') ? '1' : '0';
+    a.hidden = !canView(a.dataset.view);
+  });
+  // a group title only shows if something under it is visible
+  nav.querySelectorAll('.nav-group').forEach((g) => { g.hidden = !linksOf(g).some((x) => !x.hidden); });
+  foldNav();
+  const visible = [...nav.querySelectorAll('a')].filter((a) => !a.hidden);
+  // few sections: they all fit in the phone's bottom bar, no "Plus" needed
+  const compact = visible.length <= 4;
+  visible.forEach((a) => a.toggleAttribute('data-more', !compact && a.dataset.moreOriginal === '1'));
+  $('moreBtn').hidden = compact;
+  document.querySelector('.shell').classList.toggle('staff-only', compact);
+  $('roleLabel').textContent = me.isOwner && me.name !== 'Gérant' ? `${me.name} · gérant` : me.name;
 }
 
 function showView() {
+  if (!me) return;
   let name = location.hash.slice(1);
-  if (!VIEWS.includes(name)) name = role === 'owner' ? 'apercu' : 'caisse';
-  if (role !== 'owner' && OWNER_VIEWS.includes(name)) name = 'caisse';
+  const first = VIEWS.find((v) => canView(v) && v !== 'menu') || 'menu';
+  const home = me.isOwner || can('pilotage') ? 'apercu' : first;
+  if (!VIEWS.includes(name) || !canView(name)) name = home;
   if (name !== 'caisse') stopScan();
   closeMore();
   VIEWS.forEach((v) => { $(`view-${v}`).hidden = v !== name; });
   if (name === 'ventes') loadSales();
   if (name === 'plats') loadMenuAdmin();
   if (name === 'qr') loadQr();
+  if (name === 'ticket') loadTicketSettings();
+  if (name === 'commandes') loadOrders();
+  if (name === 'equipe') loadTeam();
   if (name === 'menu') { if (mbIndex >= menu.length) mbIndex = 0; mbQty = 1; drawBrowser(true); }
   document.querySelectorAll('.side-nav a').forEach((a) => {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
@@ -107,6 +150,58 @@ function showView() {
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', showView);
+
+// ---------- foldable sidebar groups ----------
+// A folded group shows a row of its icons, so every section stays in sight.
+const linksOf = (group) => {
+  const out = [];
+  let n = group.nextElementSibling;
+  while (n && n.tagName === 'A') { out.push(n); n = n.nextElementSibling; }
+  return out;
+};
+let openGroups = null;
+try { openGroups = new Set(JSON.parse(localStorage.getItem('openGroups'))); } catch { openGroups = null; }
+
+function foldNav() {
+  const current = location.hash.slice(1);
+  document.querySelectorAll('.side-nav .nav-group').forEach((g, i) => {
+    const links = linksOf(g).filter((a) => !a.hidden);
+    const key = g.querySelector('.ng-label').textContent;
+    const holdsCurrent = links.some((a) => a.dataset.view === current);
+    // first visit: only the first group is open (plus the one of the current page)
+    const open = holdsCurrent || (openGroups ? openGroups.has(key) : i === 0);
+    g.setAttribute('aria-expanded', String(open));
+    links.forEach((a) => a.classList.toggle('folded', !open));
+    const mini = g.querySelector('.ng-mini');
+    mini.replaceChildren(...links.map((a) => {
+      const icon = a.querySelector('svg').cloneNode(true);
+      const wrap = el('span', 'ng-icon');
+      wrap.append(icon);
+      if (a.querySelector('.nav-badge:not([hidden])')) wrap.classList.add('has-badge');
+      return wrap;
+    }));
+  });
+}
+
+document.querySelectorAll('.side-nav .nav-group').forEach((g) => g.addEventListener('click', () => {
+  const key = g.querySelector('.ng-label').textContent;
+  if (!openGroups) {
+    openGroups = new Set([...document.querySelectorAll('.side-nav .nav-group[aria-expanded="true"]')].map((x) => x.querySelector('.ng-label').textContent));
+  }
+  if (g.getAttribute('aria-expanded') === 'true') openGroups.delete(key); else openGroups.add(key);
+  try { localStorage.setItem('openGroups', JSON.stringify([...openGroups])); } catch { /* private mode */ }
+  const holdsCurrent = linksOf(g).some((a) => a.dataset.view === location.hash.slice(1));
+  if (holdsCurrent && !openGroups.has(key)) {
+    // the current page's group can still be folded by hand
+    g.setAttribute('aria-expanded', 'false');
+    linksOf(g).forEach((a) => a.classList.add('folded'));
+    return;
+  }
+  foldNav();
+}));
+window.addEventListener('hashchange', foldNav);
+// After a logout, requests still on their way fail quietly
+window.addEventListener('unhandledrejection', (e) => { if (!me) e.preventDefault(); });
 
 // On phones, less-used sections live behind "Plus"
 function closeMore() {
@@ -177,21 +272,15 @@ function drawChart(daily) {
 async function loadStats() {
   const data = await call('GET', '/api/owner/stats');
   goal = data.goal;
-  const t = data.totals;
-  $('tCustomers').textContent = t.customers;
-  $('tWeek').textContent = t.visitsWeek;
-  $('tReturning').textContent = t.returning;
-  $('tRewards').textContent = t.rewards;
-
-  drawChart(data.daily);
+  drawApercu(data);
   drawValue(data.value);
 
   $('feed').replaceChildren(...(data.recent.length ? data.recent.map((r) => {
     const li = el('li');
     li.append(
       el('span', 'dot ' + (r.type === 'reward' ? 'gift' : 'stamp')),
-      el('span', 'feed-text', r.type === 'reward' ? `${r.firstName} a reçu son plat offert` : `${r.firstName} a reçu un tampon`),
-      el('span', 'feed-time', fmtWhen(r.at)),
+      feedText(r),
+      el('span', 'feed-time', timeAgo(r.at)),
     );
     return li;
   }) : [el('li', 'empty-line', 'Aucune visite pour le moment.')]));
@@ -246,7 +335,7 @@ async function loadStats() {
     li.append(
       el('strong', '', m.header),
       el('span', '', m.body),
-      el('small', '', `Envoyée ${who} le ${fmtWhen(m.at)} · ${m.sent} carte${m.sent > 1 ? 's' : ''} · ${until}`),
+      el('small', '', `Envoyée ${who} le ${fmtWhen(m.at)}${m.byName ? ` par ${m.byName}` : ''} · ${m.sent} carte${m.sent > 1 ? 's' : ''} · ${until}`),
       actions,
     );
     return li;
@@ -382,6 +471,130 @@ $('offerForm').addEventListener('submit', async (e) => {
     out.textContent = err.message;
   }
 });
+
+// "Léa a reçu un tampon", with who gave it underneath
+function feedText(r) {
+  const box = el('span', 'feed-text', r.type === 'reward' ? `${r.firstName} a reçu son plat offert` : `${r.firstName} a reçu un tampon`);
+  if (r.byName) box.append(el('small', 'feed-by', `par ${r.byName}`));
+  return box;
+}
+
+// ---------- Aperçu: live, light, focused on what to do ----------
+let apercuData = null;
+let chartMetric = 'visits';
+let lastLoaded = 0;
+let firstDraw = true;
+
+// "il y a 5 min", "hier, 14:02", "12 nov., 19:40"
+function timeAgo(t) {
+  const d = toDate(t);
+  const min = Math.round((Date.now() - d) / 60000);
+  if (min < 1) return 'à l\'instant';
+  if (min < 60) return `il y a ${min} min`;
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86400000);
+  const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === today.toDateString()) return `aujourd'hui, ${hm}`;
+  if (d.toDateString() === yesterday.toDateString()) return `hier, ${hm}`;
+  return fmtWhen(t);
+}
+
+// Numbers count up once when the page opens
+function countUp(node, target, format) {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!firstDraw || reduce || !target) { node.textContent = format(target); return; }
+  const start = performance.now();
+  const tick = (now) => {
+    const p = Math.min(1, (now - start) / 700);
+    node.textContent = format(target * (1 - Math.pow(1 - p, 3)));
+    if (p < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function delta(node, w) {
+  node.className = 'kpi-delta';
+  if (!w.before && !w.now) { node.textContent = 'cette semaine'; node.classList.add('neutral'); return; }
+  if (!w.before) { node.textContent = 'nouveau cette semaine'; node.classList.add('up'); return; }
+  const pct = Math.round(((w.now - w.before) / w.before) * 100);
+  node.textContent = `${pct > 0 ? '↑' : pct < 0 ? '↓' : '→'} ${Math.abs(pct)} % vs semaine dernière`;
+  node.classList.add(pct > 0 ? 'up' : pct < 0 ? 'down' : 'neutral');
+}
+
+function drawApercu(data) {
+  apercuData = data;
+  const k = data.kpi;
+  countUp($('kVisits'), k.visits.now, (n) => Math.round(n));
+  countUp($('kNew'), k.newCustomers.now, (n) => Math.round(n));
+  countUp($('kMoney'), k.memberCents.now, (n) => money(n, 0));
+  countUp($('kRate'), k.returnRate || 0, (n) => (k.returnRate === null ? '–' : `${Math.round(n)} %`));
+  delta($('kVisitsD'), k.visits);
+  delta($('kNewD'), k.newCustomers);
+  delta($('kMoneyD'), k.memberCents);
+
+  drawApercuChart();
+  drawTodo(data.todo);
+
+  $('today').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+    .replace(/^./, (c) => c.toUpperCase());
+  lastLoaded = Date.now();
+  showUpdated();
+  firstDraw = false;
+}
+
+function drawApercuChart() {
+  if (!apercuData) return;
+  const revenue = chartMetric === 'revenue';
+  $('chartSub').textContent = revenue ? 'Chiffre d\'affaires par jour, avec et sans carte' : 'Visites de clients fidèles par jour';
+  drawBars($('chart'), apercuData.daily.map((d) => ({
+    value: revenue ? d.revenueCents : d.visits,
+    label: fmtDay(d.day),
+    tip: revenue ? `${fmtDay(d.day)} : ${money(d.revenueCents, 0)}` : `${fmtDay(d.day)} : ${d.visits} visite${d.visits > 1 ? 's' : ''}`,
+  })), 2);
+}
+document.querySelectorAll('#chartMetric button').forEach((b) => b.addEventListener('click', () => {
+  chartMetric = b.dataset.metric;
+  document.querySelectorAll('#chartMetric button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  drawApercuChart();
+}));
+
+// What needs the owner's attention, each with a link to the right place
+function drawTodo(t) {
+  const items = [];
+  // only suggest things this person is allowed to do
+  const add = (tone, title, text, href, action) => { if (canView(href.slice(1))) items.push({ tone, title, text, href, action }); };
+  if (t.dishes === 0) add('alert', 'Votre menu est vide', 'Ajoutez vos plats pour que la caisse puisse saisir les commandes.', '#plats', 'Ajouter des plats');
+  if (t.fullCards > 0) add('gift', `${t.fullCards} carte${t.fullCards > 1 ? 's' : ''} pleine${t.fullCards > 1 ? 's' : ''}`, 'Un plat offert les attend à leur prochaine visite.', '#clients', 'Voir les clients');
+  if (t.toRemind > 0) add('alert', `${t.toRemind} client${t.toRemind > 1 ? 's' : ''} à relancer`, t.remindersOn ? 'Ils recevront la relance automatique à la prochaine heure d\'envoi.' : 'La relance automatique est désactivée.', '#relances', t.remindersOn ? 'Voir les relances' : 'Activer la relance');
+  if (t.offersThisWeek === 0) add('idea', 'Aucune offre cette semaine', 'Une offre midi ou un plat du jour fait revenir les clients.', '#offres', 'Envoyer une offre');
+  if (!t.remindersOn && t.toRemind === 0) add('idea', 'Relance automatique désactivée', 'Rappelez-vous aux clients qui ne sont pas revenus depuis un moment.', '#relances', 'Activer');
+
+  if (items.length === 0) {
+    $('todo').replaceChildren(el('li', 'todo-done', 'Tout est en ordre. Rien à faire pour le moment.'));
+    return;
+  }
+  $('todo').replaceChildren(...items.map((i) => {
+    const li = el('li', `todo-item ${i.tone}`);
+    const text = el('div', 'todo-text');
+    text.append(el('strong', '', i.title), el('span', '', i.text));
+    const link = el('a', 'todo-link', i.action);
+    link.href = i.href;
+    li.append(el('span', 'todo-dot'), text, link);
+    return li;
+  }));
+}
+
+function showUpdated() {
+  if (!lastLoaded) return;
+  const min = Math.floor((Date.now() - lastLoaded) / 60000);
+  $('updated').textContent = min < 1 ? 'À jour' : `Mis à jour il y a ${min} min`;
+}
+
+// Refresh by itself every 30 seconds while the owner looks at Aperçu
+setInterval(() => {
+  if (can('pilotage') && !$('view-apercu').hidden && document.visibilityState === 'visible') loadStats().catch(() => {});
+  showUpdated();
+}, 30000);
 
 // ---------- what the card brought you ----------
 const euros = (n, digits = 0) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: digits });
@@ -701,6 +914,7 @@ function updateValidate() {
 // Back to the waiting screen
 function clearCustomer() {
   current = null;
+  $('usualBtn').hidden = true;
   visitDone = false;
   clearTimeout(doneTimer);
   $('who').hidden = true;
@@ -742,12 +956,16 @@ async function loadCustomer(code) {
   try {
     const data = await call('GET', '/api/customer/' + encodeURIComponent(code));
     current = { id: code, ...data };
+    addTarget = null;
     visitDone = false;
     clearTimeout(doneTimer);
     await loadMenu(); // always the owner's latest menu
     showCustomer();
     drawTicket();
+    drawUsual();
     say('', true);
+    // on a phone the order is below the camera: go straight to it
+    if (window.matchMedia('(max-width: 760px)').matches) $('who').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
     current = null;
     $('who').hidden = true;
@@ -774,6 +992,8 @@ $('stampBtn').addEventListener('click', async () => {
     } else {
       say(`${current.firstName} : ` + order + data.noStampReason, before < data.goal);
     }
+    if (data.orderId && !can('commandes')) $('msg').append(' Envoyée à la caisse.');
+    if (data.orderId) offerTicket($('msg'), data.orderId, data.receiptSent);
     // This customer is done: the next dish starts a new order without a card
     visitDone = true;
     clearTimeout(doneTimer);
@@ -831,9 +1051,6 @@ $('scanBtn').addEventListener('click', async () => {
   }
 });
 
-pin.value = sessionStorage.getItem('pin') || '';
-drawDots();
-if (pin.value) tryLogin();
 
 // ---------- "Menu du restaurant" browser (Caisse) ----------
 // Each category gets its own plate colour, always in the same order
@@ -924,6 +1141,14 @@ function drawBrowserTicket() {
   $('mbLines').replaceChildren(...ticketLineItems());
   $('mbOrder').hidden = cart.size === 0;
   // A loyalty card was scanned at the Caisse: the visit is validated there
+  $('mbTicket').classList.toggle('adding', Boolean(addTarget));
+  $('mbCancelAdd').hidden = !addTarget;
+  if (addTarget) {
+    $('mbWho').textContent = `Ajout à la commande · ${addTarget.name}`;
+    $('mbForWrap').hidden = true;
+    $('mbSave').textContent = count ? `Ajouter · ${money(cartTotal())}` : 'Choisissez les plats à ajouter';
+    return;
+  }
   $('mbWho').textContent = current ? `Carte de ${current.firstName}` : 'Client sans carte';
   $('mbForWrap').hidden = Boolean(current);
   $('mbSave').textContent = current ? 'Valider à la caisse' : (count ? `Enregistrer · ${money(cartTotal())}` : 'Enregistrer la commande');
@@ -932,8 +1157,9 @@ function drawBrowserTicket() {
 $('mbTicket').addEventListener('submit', async (e) => {
   e.preventDefault();
   const out = $('mbMsg');
-  if (current) { location.hash = 'caisse'; return; }
   const items = [...cart.entries()].map(([id, qty]) => ({ id, qty }));
+  if (addTarget) return addToOrder(items, out);
+  if (current) { location.hash = 'caisse'; return; }
   const label = $('mbFor').value.trim();
   if (!items.length) { out.className = 'msg mb-msg bad'; out.textContent = 'Choisissez au moins un plat.'; return; }
   if (!label) { out.className = 'msg mb-msg bad'; out.textContent = 'Indiquez pour qui est la commande : un prénom ou un numéro de table.'; $('mbFor').focus(); return; }
@@ -943,7 +1169,8 @@ $('mbTicket').addEventListener('submit', async (e) => {
     $('mbFor').value = '';
     drawBrowser(false);
     out.className = 'msg mb-msg good';
-    out.textContent = `Commande de ${money(r.totalCents)} enregistrée pour ${r.label}.`;
+    out.textContent = `Commande de ${money(r.totalCents)} enregistrée pour ${r.label}.${can('commandes') ? '' : ' Envoyée à la caisse.'}`;
+    offerTicket(out, r.orderId);
   } catch (err) {
     out.className = 'msg mb-msg bad';
     out.textContent = err.message;
@@ -1061,6 +1288,7 @@ $('qrTables').addEventListener('change', drawQrPreview);
 $('qrPrint').addEventListener('click', () => {
   const tables = Number($('qrTables').value);
   const cards = tables ? Array.from({ length: tables }, (_, i) => tableCard(i + 1)) : [tableCard(0)];
+  $('receiptPrint').replaceChildren();
   $('printSheet').replaceChildren(...cards);
   window.print();
 });
@@ -1213,7 +1441,16 @@ async function loadSales() {
     } else {
       who.append(el('span', '', o.label || 'Sans nom'));
     }
-    tr.append(el('td', 'when', fmtWhen(o.at)), who, el('td', 'dishes', o.dishes || ''), el('td', '', money(o.totalCents)));
+    const when = el('td', 'when', fmtWhen(o.at));
+    if (o.byName) when.append(el('small', 'by', `par ${o.byName}`));
+    const total = el('td', 'total-cell', money(o.totalCents));
+    if (can('tickets')) {
+      const b = el('button', 'link-btn', 'Ticket');
+      b.type = 'button';
+      b.addEventListener('click', () => openReceipt(o.id));
+      total.append(b);
+    }
+    tr.append(when, who, el('td', 'dishes', o.dishes || ''), total);
     return tr;
   }) : [(() => { const tr = el('tr'); const td = el('td', 'empty-line', 'Aucune commande sur cette période.'); td.colSpan = 4; tr.append(td); return tr; })()]));
 
@@ -1235,6 +1472,7 @@ function resetDishForm() {
   $('dName').value = '';
   $('dPrice').value = '';
   $('dDesc').value = '';
+  $('dVat').value = '10';
 }
 $('dCancel').addEventListener('click', resetDishForm);
 
@@ -1248,7 +1486,7 @@ async function saveDish(dish, body) {
 $('dishForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const out = $('dMsg');
-  const body = { name: $('dName').value, category: $('dCategory').value, price: $('dPrice').value, description: $('dDesc').value, active: editingDish ? editingDish.active === 1 : true };
+  const body = { name: $('dName').value, category: $('dCategory').value, price: $('dPrice').value, description: $('dDesc').value, vatRate: Number($('dVat').value), active: editingDish ? editingDish.active === 1 : true };
   try {
     const wasEditing = Boolean(editingDish);
     await saveDish(editingDish, body);
@@ -1293,6 +1531,7 @@ async function loadMenuAdmin() {
         $('dCategory').value = d.category;
         $('dPrice').value = String(d.priceCents / 100).replace('.', ',');
         $('dDesc').value = d.description || '';
+        $('dVat').value = String(d.vatRate ?? 10);
         $('dName').focus();
       });
       const del = el('button', 'link-btn', 'Retirer');
@@ -1312,10 +1551,479 @@ async function loadMenuAdmin() {
 
 // Keep the till's menu up to date when the owner changes it from another device
 setInterval(() => {
-  if (role && !$('view-caisse').hidden && cart.size === 0) loadMenu();
+  if (me && !$('view-caisse').hidden && cart.size === 0) loadMenu();
 }, 60 * 1000);
 
 // ---------- start ----------
-pin.value = sessionStorage.getItem('pin') || '';
 drawDots();
-if (pin.value) tryLogin();
+// Still logged in on this device (same tab)? Continue without asking the PIN again.
+if (token) {
+  call('GET', '/api/me').then((r) => enter(r.member)).catch(() => lock());
+}
+
+// ---------- Équipe (owner only): one PIN per person, chosen access ----------
+let teamData = null;
+let editingMember = null;
+
+async function loadTeam() {
+  teamData = await call('GET', '/api/team');
+  drawPermBoxes(editingMember ? editingMember.perms : []);
+  drawTeam();
+}
+
+function initials(name) {
+  return name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+}
+
+function drawTeam() {
+  const perms = teamData.perms;
+  $('teamList').replaceChildren(...teamData.team.map((m) => {
+    const li = el('li', 'member' + (editingMember?.id === m.id ? ' editing' : ''));
+    const avatar = el('span', 'avatar', initials(m.name));
+    const info = el('div', 'member-info');
+    const name = el('strong', '', m.name);
+    if (m.id === teamData.me) name.append(el('span', 'you', 'vous'));
+    const chips = el('div', 'chips');
+    if (m.isOwner) chips.append(el('span', 'chip owner', 'Gérant : accès à tout'));
+    else m.perms.forEach((p) => chips.append(el('span', 'chip', perms[p])));
+    info.append(name, chips, el('small', '', m.lastLoginAt ? `Dernière connexion ${timeAgo(m.lastLoginAt)}` : 'Jamais connecté'));
+
+    const actions = el('div', 'row-actions');
+    const edit = el('button', 'link-btn', 'Modifier');
+    edit.type = 'button';
+    edit.addEventListener('click', () => startEditMember(m));
+    actions.append(edit);
+    if (!m.isOwner) {
+      const remove = el('button', 'link-btn', 'Retirer');
+      remove.type = 'button';
+      remove.addEventListener('click', () => askRemove(m, remove));
+      actions.append(remove);
+    }
+    li.append(avatar, info, actions);
+    return li;
+  }));
+}
+
+function drawPermBoxes(selected) {
+  $('mPerms').replaceChildren(...Object.entries(teamData.perms).map(([key, label]) => {
+    const row = el('label', 'perm');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.value = key;
+    box.checked = selected.includes(key);
+    box.addEventListener('change', markPreset);
+    row.append(box, el('span', '', label));
+    return row;
+  }));
+  markPreset();
+}
+
+const chosenPerms = () => [...$('mPerms').querySelectorAll('input:checked')].map((b) => b.value);
+
+// highlight the preset that matches the ticked boxes
+function markPreset() {
+  const now = chosenPerms().sort().join(',');
+  $('mPresets').querySelectorAll('button').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.preset.split(',').sort().join(',') === now));
+  });
+}
+$('mPresets').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const list = b.dataset.preset.split(',');
+  $('mPerms').querySelectorAll('input').forEach((box) => { box.checked = list.includes(box.value); });
+  markPreset();
+});
+
+// a random PIN that is not too easy
+$('mGen').addEventListener('click', () => {
+  let p;
+  do {
+    p = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0');
+  } while (/^(\d)\1+$/.test(p) || '0123456789'.includes(p) || '9876543210'.includes(p));
+  $('mPin').value = p;
+});
+
+function startEditMember(m) {
+  editingMember = m;
+  $('memberTitle').textContent = `Modifier ${m.name}`;
+  $('mName').value = m.name;
+  $('mAccess').hidden = m.isOwner;
+  drawPermBoxes(m.perms);
+  $('mPin').value = '';
+  $('mPinLabel').textContent = 'Nouveau code PIN (laisser vide pour garder l\'actuel)';
+  $('mSave').textContent = 'Enregistrer';
+  $('mCancel').hidden = false;
+  $('memberMsg').textContent = '';
+  drawTeam();
+  $('mName').focus();
+}
+
+function resetMemberForm() {
+  editingMember = null;
+  $('memberTitle').textContent = 'Ajouter une personne';
+  $('memberForm').reset();
+  $('mAccess').hidden = false;
+  drawPermBoxes([]);
+  $('mPinLabel').textContent = 'Code PIN (4 à 6 chiffres)';
+  $('mSave').textContent = 'Ajouter';
+  $('mCancel').hidden = true;
+  drawTeam();
+}
+$('mCancel').addEventListener('click', () => { resetMemberForm(); $('memberMsg').textContent = ''; });
+
+$('memberForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('memberMsg');
+  msg.className = 'msg';
+  const body = { name: $('mName').value.trim(), perms: chosenPerms(), pin: $('mPin').value.trim() };
+  try {
+    if (editingMember) {
+      if (!body.pin) delete body.pin;
+      await call('PUT', `/api/team/${editingMember.id}`, body);
+      msg.textContent = body.pin ? `${body.name} : nouveau code enregistré. Donnez-le-lui en main propre.` : `${body.name} : modifications enregistrées.`;
+    } else {
+      await call('POST', '/api/team', body);
+      msg.textContent = `${body.name} peut se connecter avec le code ${body.pin}. Donnez-le-lui en main propre.`;
+    }
+    msg.classList.add('good');
+    resetMemberForm();
+    await loadTeam();
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.classList.add('bad');
+  }
+});
+
+function askRemove(m, button) {
+  if (button.dataset.armed) return removeMember(m);
+  button.dataset.armed = '1';
+  button.textContent = `Confirmer : retirer ${m.name}`;
+  button.classList.add('danger');
+  setTimeout(() => {
+    delete button.dataset.armed;
+    button.textContent = 'Retirer';
+    button.classList.remove('danger');
+  }, 4000);
+}
+
+async function removeMember(m) {
+  try {
+    await call('DELETE', `/api/team/${m.id}`);
+    if (editingMember?.id === m.id) resetMemberForm();
+    $('memberMsg').className = 'msg good';
+    $('memberMsg').textContent = `${m.name} n'a plus accès. Son code ne fonctionne plus.`;
+    await loadTeam();
+  } catch (err) {
+    $('memberMsg').className = 'msg bad';
+    $('memberMsg').textContent = err.message;
+  }
+}
+
+
+// ---------- Tickets: print, send to the loyalty card, or show a QR ----------
+let receipt = null;
+
+// "Ticket" button right after an order (only for people allowed to make tickets)
+function offerTicket(container, orderId, alreadySent) {
+  if (!can('tickets') || !orderId) return;
+  if (alreadySent) container.append(' Ticket envoyé sur la carte.');
+  const b = el('button', 'inline-ticket', 'Ticket');
+  b.type = 'button';
+  b.addEventListener('click', () => openReceipt(orderId));
+  container.append(' ', b);
+}
+
+async function openReceipt(orderId) {
+  try {
+    receipt = await call('GET', `/api/receipt/${orderId}`);
+  } catch (err) {
+    alertMsg(err.message);
+    return;
+  }
+  const r = receipt;
+  $('rdTitle').textContent = `Ticket n° ${r.number}`;
+  const who = r.customer ? r.customer.firstName : r.label;
+  $('rdSub').textContent = `${money(r.totalCents)}${who ? ` · ${who}` : ''} · ${timeAgo(r.at)}`;
+  $('rdMsg').textContent = '';
+  $('rdMsg').className = 'msg';
+  showBigQr(false);
+  $('rdSend').hidden = !r.customer;
+  if (r.customer) setSendLabel();
+
+  // the paper comes out of the printer
+  const paper = renderReceipt(r);
+  $('rdFeed').replaceChildren(paper);
+  $('rdFeed').classList.remove('feeding');
+  void $('rdFeed').offsetWidth;
+  $('rdFeed').classList.add('feeding');
+  if (!$('receiptDialog').open) $('receiptDialog').showModal();
+  $('rdPrint').focus();
+}
+
+function setSendLabel() {
+  $('rdSend').textContent = receipt.sentAt
+    ? `Renvoyer sur la carte de ${receipt.customer.firstName}`
+    : `Envoyer sur la carte de ${receipt.customer.firstName}`;
+}
+
+function alertMsg(text) {
+  const node = !$('view-ventes').hidden ? $('salesNote') || $('msg') : $('msg');
+  if (node) { node.textContent = text; node.className = 'msg bad'; }
+}
+
+$('rdPrint').addEventListener('click', () => {
+  $('printSheet').replaceChildren();
+  $('receiptPrint').replaceChildren(renderReceipt(receipt));
+  window.print();
+});
+
+$('rdSend').addEventListener('click', async () => {
+  const out = $('rdMsg');
+  $('rdSend').disabled = true;
+  try {
+    await call('POST', `/api/receipt/${receipt.id}/send`);
+    receipt.sentAt = new Date().toISOString();
+    setSendLabel();
+    out.className = 'msg good';
+    out.textContent = `Ticket ajouté sur la carte de ${receipt.customer.firstName}, sans notification. Il est dans « Mon dernier ticket ».`;
+  } catch (err) {
+    out.className = 'msg bad';
+    out.textContent = err.message;
+  } finally {
+    $('rdSend').disabled = false;
+  }
+});
+
+function showBigQr(on) {
+  $('rdBigQr').hidden = !on;
+  $('rdFeed').hidden = on;
+  $('rdQr').setAttribute('aria-pressed', String(on));
+  $('rdQr').textContent = on ? 'Revenir au ticket' : 'Montrer le QR au client';
+  if (on) {
+    const q = window.qrcode(0, 'M');
+    q.addData(receipt.url);
+    q.make();
+    $('rdBigQrCode').innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+  }
+}
+$('rdQr').addEventListener('click', () => showBigQr($('rdBigQr').hidden));
+$('rdClose').addEventListener('click', () => $('receiptDialog').close());
+$('receiptDialog').addEventListener('click', (e) => { if (e.target === $('receiptDialog')) $('receiptDialog').close(); });
+
+// ---------- Ticket settings, with a live preview ----------
+let ticketSettings = null;
+const SAMPLE = {
+  number: '000128', label: 'Table 4', staffName: null,
+  items: [
+    { name: 'Assiette mixte grillée', qty: 1, priceCents: 1650 },
+    { name: 'Houmous', qty: 2, priceCents: 600 },
+    { name: 'Citronnade maison', qty: 2, priceCents: 400 },
+  ],
+  vatRates: [10, 10, 10],
+};
+
+async function loadTicketSettings() {
+  const d = await call('GET', '/api/owner/receipt');
+  ticketSettings = d.settings;
+  $('tName').value = ticketSettings.name;
+  $('tAddress').value = ticketSettings.address;
+  $('tSiret').value = ticketSettings.siret;
+  $('tVat').value = ticketSettings.vatNumber;
+  $('tFooter').value = ticketSettings.footer;
+  $('tAuto').checked = ticketSettings.autoSend;
+  drawTicketPreview();
+}
+
+function formTicketSettings() {
+  return {
+    name: $('tName').value.trim(), address: $('tAddress').value.trim(), siret: $('tSiret').value.trim(),
+    vatNumber: $('tVat').value.trim(), footer: $('tFooter').value.trim(), autoSend: $('tAuto').checked,
+  };
+}
+
+function drawTicketPreview() {
+  const items = SAMPLE.items;
+  const total = items.reduce((s, i) => s + i.priceCents * i.qty, 0);
+  const ht = Math.round(total / 1.1);
+  $('ticketPreview').replaceChildren(renderReceipt({
+    ...SAMPLE, at: new Date().toISOString(), staffName: me ? me.name : null,
+    items, totalCents: total, htCents: ht, vat: [{ rate: 10, vatCents: total - ht }],
+    customer: null, url: `${location.origin}/r/exemple`, shop: formTicketSettings(),
+  }));
+}
+['tName', 'tAddress', 'tSiret', 'tVat', 'tFooter'].forEach((id) => $(id).addEventListener('input', drawTicketPreview));
+
+$('ticketForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const out = $('tMsg');
+  try {
+    const d = await call('PUT', '/api/owner/receipt', formTicketSettings());
+    ticketSettings = d.settings;
+    out.className = 'msg good';
+    out.textContent = 'Ticket enregistré. Les prochains tickets utiliseront ces informations.';
+  } catch (err) {
+    out.className = 'msg bad';
+    out.textContent = err.message;
+  }
+});
+
+
+// ---------- "Comme d'habitude": one tap repeats the customer's last order ----------
+function drawUsual() {
+  const last = (current?.lastOrder || []).filter((d) => menu.some((m) => m.id === d.id));
+  $('usualBtn').hidden = last.length === 0;
+  $('usualDishes').textContent = last.map((d) => `${d.qty} × ${d.name}`).join(', ');
+}
+$('usualBtn').addEventListener('click', () => {
+  (current?.lastOrder || []).forEach((d) => {
+    if (menu.some((m) => m.id === d.id)) cart.set(d.id, (cart.get(d.id) || 0) + d.qty);
+  });
+  $('usualBtn').hidden = true;
+  drawMenu(); drawTicket();
+});
+
+// ---------- Commandes: everything the team takes, live, for the cashier ----------
+let ordersScope = 'open';
+let knownOrders = null; // ids already shown, to highlight new ones
+
+async function loadOrders() {
+  const d = await call('GET', `/api/orders?scope=${ordersScope}`);
+  setOrdersBadge(d.openCount);
+  $('openCount').textContent = d.openCount ? String(d.openCount) : '';
+  $('ordersSub').textContent = ordersScope === 'open'
+    ? (d.openCount ? `${d.openCount} commande${d.openCount > 1 ? 's' : ''} en attente de paiement.` : 'Les commandes prises par toute l\'équipe arrivent ici.')
+    : `${d.paidToday} commande${d.paidToday > 1 ? 's' : ''} encaissée${d.paidToday > 1 ? 's' : ''} aujourd'hui · ${money(d.paidTodayCents)}`;
+
+  const fresh = new Set(ordersScope === 'open' && knownOrders ? d.orders.filter((o) => !knownOrders.has(o.id)).map((o) => o.id) : []);
+  if (ordersScope === 'open') knownOrders = new Set(d.orders.map((o) => o.id));
+
+  if (d.orders.length === 0) {
+    const empty = el('div', 'board-empty');
+    empty.append(
+      el('strong', '', ordersScope === 'open' ? 'Aucune commande à encaisser' : 'Rien d\'encaissé pour l\'instant aujourd\'hui'),
+      el('span', '', ordersScope === 'open' ? 'Les nouvelles commandes des serveurs apparaissent ici toutes seules.' : 'Les commandes encaissées s\'affichent ici jusqu\'à minuit.'),
+    );
+    $('orderBoard').replaceChildren(empty);
+    return;
+  }
+  $('orderBoard').replaceChildren(...d.orders.map((o) => orderCard(o, fresh.has(o.id))));
+}
+
+function orderCard(o, isNew) {
+  const card = el('article', 'order-card' + (isNew ? ' is-new' : '') + (o.status === 'paid' ? ' is-paid' : ''));
+  const head = el('header', 'oc-head');
+  const who = el('div', 'oc-who');
+  who.append(el('strong', '', o.firstName || o.label || 'Sans nom'));
+  if (o.firstName) who.append(el('span', 'tag-card', `carte ${o.stamps}/${goal || 8}`));
+  head.append(who, el('span', 'oc-time', timeAgo(o.at)));
+  card.append(head);
+
+  const list = el('ul', 'oc-items');
+  o.items.forEach((i) => {
+    const li = el('li');
+    li.append(el('span', 'oc-qty', `${i.qty}×`), el('span', '', i.name), el('span', 'oc-price', money(i.priceCents * i.qty)));
+    list.append(li);
+  });
+  card.append(list);
+
+  const foot = el('footer', 'oc-foot');
+  const meta = el('small', 'oc-meta', o.status === 'paid'
+    ? `Encaissée ${timeAgo(o.paidAt)}${o.paidByName ? ` par ${o.paidByName}` : ''}`
+    : [o.byName && `Prise par ${o.byName}`, o.updatedAt && `complétée ${timeAgo(o.updatedAt)}${o.updatedByName ? ` par ${o.updatedByName}` : ''}`].filter(Boolean).join(', '));
+  foot.append(el('strong', 'oc-total', money(o.totalCents)), meta);
+  card.append(foot);
+
+  const actions = el('div', 'oc-actions');
+  if (can('tickets')) {
+    const t = el('button', 'btn quiet', 'Ticket');
+    t.type = 'button';
+    t.addEventListener('click', () => openReceipt(o.id));
+    actions.append(t);
+  }
+  if (o.status === 'open' && can('caisse')) {
+    const add = el('button', 'btn quiet', 'Ajouter');
+    add.type = 'button';
+    add.title = 'Ajouter des plats à cette commande';
+    add.addEventListener('click', () => startAdding(o));
+    actions.append(add);
+  }
+  const main = el('button', o.status === 'paid' ? 'btn quiet' : 'btn primary', o.status === 'paid' ? 'Annuler l\'encaissement' : 'Encaissée');
+  main.type = 'button';
+  main.addEventListener('click', async () => {
+    main.disabled = true;
+    try {
+      await call('POST', `/api/orders/${o.id}/${o.status === 'paid' ? 'reopen' : 'paid'}`);
+      card.classList.add('leaving');
+      setTimeout(loadOrders, 260);
+    } catch (err) {
+      main.disabled = false;
+      meta.textContent = err.message;
+    }
+  });
+  actions.append(main);
+  card.append(actions);
+  return card;
+}
+
+document.querySelectorAll('#ordersScope button').forEach((b) => b.addEventListener('click', () => {
+  ordersScope = b.dataset.scope;
+  document.querySelectorAll('#ordersScope button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  loadOrders();
+}));
+
+function setOrdersBadge(n) {
+  const changed = $('ordersBadge').hidden === Boolean(n);
+  $('ordersBadge').hidden = !n;
+  $('ordersBadge').textContent = n > 99 ? '99+' : String(n);
+  if (changed) foldNav();
+}
+async function refreshOrdersBadge() {
+  if (!can('commandes')) return;
+  try { setOrdersBadge((await call('GET', '/api/orders/count')).openCount); } catch { /* next time */ }
+}
+
+// Live: the page every 5 s while open, the badge every 15 s
+setInterval(() => {
+  if (!me || document.visibilityState !== 'visible' || !can('commandes')) return;
+  if (!$('view-commandes').hidden) loadOrders().catch(() => {});
+}, 5000);
+setInterval(() => { if (me && document.visibilityState === 'visible') refreshOrdersBadge(); }, 15000);
+
+
+// ---------- Add dishes to an order that is not paid yet ----------
+
+function startAdding(o) {
+  if (typeof clearCustomer === 'function') clearCustomer();
+  clearCart();
+  addTarget = { id: o.id, name: o.firstName || o.label || `n° ${o.id}` };
+  $('mbMsg').textContent = '';
+  if (location.hash === '#menu') { drawBrowser(true); drawBrowserTicket(); } else location.hash = 'menu';
+}
+
+function stopAdding() {
+  addTarget = null;
+  clearCart();
+  drawBrowserTicket();
+}
+$('mbCancelAdd').addEventListener('click', () => {
+  stopAdding();
+  $('mbMsg').textContent = '';
+  if (can('commandes')) location.hash = 'commandes';
+});
+
+async function addToOrder(items, out) {
+  if (!items.length) { out.className = 'msg mb-msg bad'; out.textContent = 'Choisissez au moins un plat à ajouter.'; return; }
+  try {
+    const target = addTarget;
+    const r = await call('POST', `/api/orders/${target.id}/items`, { items });
+    stopAdding();
+    out.className = 'msg mb-msg good';
+    out.textContent = `${money(r.addedCents)} ajoutés à la commande ${target.name}. Nouveau total : ${money(r.totalCents)}.`;
+    offerTicket(out, target.id);
+    if (can('commandes')) setTimeout(() => { if (location.hash === '#menu' && !addTarget && cart.size === 0) location.hash = 'commandes'; }, 1600);
+  } catch (err) {
+    out.className = 'msg mb-msg bad';
+    out.textContent = err.message;
+  }
+}
