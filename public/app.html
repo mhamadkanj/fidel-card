@@ -181,7 +181,8 @@
           </div>
           <div class="segmented" id="ordersScope" role="group" aria-label="Afficher">
             <button type="button" data-scope="open" aria-pressed="true">À encaisser <span class="seg-count" id="openCount"></span></button>
-            <button type="button" data-scope="paid" aria-pressed="false">Encaissées aujourd'hui</button>
+            <button type="button" data-scope="held" aria-pressed="false" id="heldTab">Chez les serveurs <span class="seg-count" id="heldCount"></span></button>
+            <button type="button" data-scope="paid" aria-pressed="false">Payées aujourd'hui</button>
           </div>
         </header>
         <div class="order-board" id="orderBoard" aria-live="polite"></div>
@@ -631,8 +632,8 @@
               <fieldset class="field access" id="mAccess">
                 <legend>Rôle</legend>
                 <div class="presets" id="mPresets">
-                  <button type="button" data-preset="caisse">Serveur</button>
-                  <button type="button" data-preset="caisse,commandes,tickets,reglages">Caissier</button>
+                  <button type="button" data-preset="caisse,commandes">Serveur</button>
+                  <button type="button" data-preset="caisse,commandes,reception,tickets,reglages">Caissier</button>
                   <button type="button" data-preset="pilotage,marketing">Business et marketing</button>
                 </div>
                 <div class="perm-list" id="mPerms"></div>

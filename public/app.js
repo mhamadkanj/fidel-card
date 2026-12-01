@@ -563,6 +563,10 @@ function drawTodo(t) {
   const items = [];
   // only suggest things this person is allowed to do
   const add = (tone, title, text, href, action) => { if (canView(href.slice(1))) items.push({ tone, title, text, href, action }); };
+  (t.moneyHeld || []).forEach((h) => {
+    const hours = (Date.now() - toDate(h.since)) / 3600000;
+    if (hours >= 1) add('alert', `${h.name} a ${money(h.cents)} à remettre`, `Encaissés depuis ${timeAgo(h.since).replace(/^il y a /, '')} et pas encore reçus à la caisse.`, '#commandes', 'Voir');
+  });
   if (t.dishes === 0) add('alert', 'Votre menu est vide', 'Ajoutez vos plats pour que la caisse puisse saisir les commandes.', '#plats', 'Ajouter des plats');
   if (t.fullCards > 0) add('gift', `${t.fullCards} carte${t.fullCards > 1 ? 's' : ''} pleine${t.fullCards > 1 ? 's' : ''}`, 'Un plat offert les attend à leur prochaine visite.', '#clients', 'Voir les clients');
   if (t.toRemind > 0) add('alert', `${t.toRemind} client${t.toRemind > 1 ? 's' : ''} à relancer`, t.remindersOn ? 'Ils recevront la relance automatique à la prochaine heure d\'envoi.' : 'La relance automatique est désactivée.', '#relances', t.remindersOn ? 'Voir les relances' : 'Activer la relance');
@@ -1887,31 +1891,92 @@ $('usualBtn').addEventListener('click', () => {
 let ordersScope = 'open';
 let knownOrders = null; // ids already shown, to highlight new ones
 
+const METHOD = { especes: 'Espèces', carte: 'Carte' };
+let canReceive = false;
+
 async function loadOrders() {
   const d = await call('GET', `/api/orders?scope=${ordersScope}`);
+  canReceive = d.canReceive;
   setOrdersBadge(d.openCount);
   $('openCount').textContent = d.openCount ? String(d.openCount) : '';
-  $('ordersSub').textContent = ordersScope === 'open'
-    ? (d.openCount ? `${d.openCount} commande${d.openCount > 1 ? 's' : ''} en attente de paiement.` : 'Les commandes prises par toute l\'équipe arrivent ici.')
-    : `${d.paidToday} commande${d.paidToday > 1 ? 's' : ''} encaissée${d.paidToday > 1 ? 's' : ''} aujourd'hui · ${money(d.paidTodayCents)}`;
+  $('heldCount').textContent = d.heldCount ? String(d.heldCount) : '';
+  $('heldTab').firstChild.textContent = canReceive ? 'Chez les serveurs ' : 'À remettre ';
+  const sub = {
+    open: d.openCount ? `${d.openCount} commande${d.openCount > 1 ? 's' : ''} en attente de paiement.` : 'Les commandes prises par toute l\'équipe arrivent ici.',
+    held: d.heldCount
+      ? (canReceive ? `${money(d.heldCents)} encaissés par les serveurs, pas encore remis à la caisse.` : `Vous avez ${money(d.heldCents)} à remettre à la caisse.`)
+      : 'Aucun argent en attente : tout est à la caisse.',
+    paid: `${d.paidToday} commande${d.paidToday > 1 ? 's' : ''} payée${d.paidToday > 1 ? 's' : ''} aujourd'hui · ${money(d.paidTodayCents)} à la caisse`,
+  };
+  $('ordersSub').textContent = sub[ordersScope];
 
   const fresh = new Set(ordersScope === 'open' && knownOrders ? d.orders.filter((o) => !knownOrders.has(o.id)).map((o) => o.id) : []);
   if (ordersScope === 'open') knownOrders = new Set(d.orders.map((o) => o.id));
 
   if (d.orders.length === 0) {
+    const text = {
+      open: ['Aucune commande à encaisser', 'Les nouvelles commandes des serveurs apparaissent ici toutes seules.'],
+      held: ['Tout l\'argent est à la caisse', 'Quand un serveur encaisse un client, la somme apparaît ici jusqu\'à ce que la caisse la reçoive.'],
+      paid: ['Rien d\'encaissé pour l\'instant aujourd\'hui', 'Les commandes payées s\'affichent ici jusqu\'à minuit.'],
+    }[ordersScope];
     const empty = el('div', 'board-empty');
-    empty.append(
-      el('strong', '', ordersScope === 'open' ? 'Aucune commande à encaisser' : 'Rien d\'encaissé pour l\'instant aujourd\'hui'),
-      el('span', '', ordersScope === 'open' ? 'Les nouvelles commandes des serveurs apparaissent ici toutes seules.' : 'Les commandes encaissées s\'affichent ici jusqu\'à minuit.'),
-    );
+    empty.append(el('strong', '', text[0]), el('span', '', text[1]));
     $('orderBoard').replaceChildren(empty);
     return;
   }
-  $('orderBoard').replaceChildren(...d.orders.map((o) => orderCard(o, fresh.has(o.id))));
+
+  if (ordersScope !== 'held') {
+    $('orderBoard').replaceChildren(...d.orders.map((o) => orderCard(o, fresh.has(o.id))));
+    return;
+  }
+  // Money held: one band per waiter (total, cash / card, since when), then his orders
+  const nodes = [];
+  d.held.forEach((h) => {
+    nodes.push(handoverBand(h));
+    d.orders.filter((o) => o.collectedBy === h.staffId).forEach((o) => nodes.push(orderCard(o, false)));
+  });
+  $('orderBoard').replaceChildren(...nodes);
+}
+
+function handoverBand(h) {
+  const band = el('section', 'handover');
+  const avatar = el('span', 'avatar', initials(h.name || '?'));
+  const text = el('div', 'handover-text');
+  const mine = me && h.staffId === me.id && !canReceive;
+  text.append(
+    el('strong', '', mine ? `Vous avez ${money(h.cents)} à remettre à la caisse` : `${h.name} a ${money(h.cents)} à remettre`),
+    el('span', '', [
+      `${h.orders} commande${h.orders > 1 ? 's' : ''}`,
+      h.cashCents ? `espèces ${money(h.cashCents)}` : '',
+      h.cardCents ? `carte ${money(h.cardCents)}` : '',
+      `depuis ${timeAgo(h.since).replace(/^il y a /, '')}`,
+    ].filter(Boolean).join(' · ')),
+  );
+  band.append(avatar, text);
+  if (canReceive) {
+    const all = el('button', 'btn primary', `Tout recevoir · ${money(h.cents)}`);
+    all.type = 'button';
+    all.addEventListener('click', async () => {
+      if (!all.dataset.armed) {
+        all.dataset.armed = '1';
+        all.textContent = `Confirmer : ${money(h.cents)} reçus de ${h.name}`;
+        setTimeout(() => { delete all.dataset.armed; all.textContent = `Tout recevoir · ${money(h.cents)}`; }, 4000);
+        return;
+      }
+      all.disabled = true;
+      try {
+        await call('POST', '/api/orders/receive-all', { staffId: h.staffId });
+        band.classList.add('leaving');
+        setTimeout(loadOrders, 260);
+      } catch (err) { all.disabled = false; all.textContent = err.message; }
+    });
+    band.append(all);
+  }
+  return band;
 }
 
 function orderCard(o, isNew) {
-  const card = el('article', 'order-card' + (isNew ? ' is-new' : '') + (o.status === 'paid' ? ' is-paid' : ''));
+  const card = el('article', `order-card is-${o.status}` + (isNew ? ' is-new' : ''));
   const head = el('header', 'oc-head');
   const who = el('div', 'oc-who');
   who.append(el('strong', '', o.firstName || o.label || 'Sans nom'));
@@ -1927,42 +1992,72 @@ function orderCard(o, isNew) {
   });
   card.append(list);
 
+  // who did what: taken by, collected by, received by
+  const trail = [];
+  if (o.status === 'open') {
+    if (o.byName) trail.push(`Prise par ${o.byName}`);
+    if (o.updatedAt) trail.push(`complétée ${timeAgo(o.updatedAt)}${o.updatedByName ? ` par ${o.updatedByName}` : ''}`);
+  } else {
+    trail.push(`${METHOD[o.method] || 'Payée'} · encaissée par ${o.collectedByName || o.paidByName || '?'} ${timeAgo(o.collectedAt || o.paidAt)}`);
+    if (o.status === 'paid' && o.paidByName && o.paidByName !== o.collectedByName) trail.push(`reçue par ${o.paidByName} ${timeAgo(o.paidAt)}`);
+  }
   const foot = el('footer', 'oc-foot');
-  const meta = el('small', 'oc-meta', o.status === 'paid'
-    ? `Encaissée ${timeAgo(o.paidAt)}${o.paidByName ? ` par ${o.paidByName}` : ''}`
-    : [o.byName && `Prise par ${o.byName}`, o.updatedAt && `complétée ${timeAgo(o.updatedAt)}${o.updatedByName ? ` par ${o.updatedByName}` : ''}`].filter(Boolean).join(', '));
+  const meta = el('small', 'oc-meta', trail.join(', '));
   foot.append(el('strong', 'oc-total', money(o.totalCents)), meta);
+  if (o.status === 'collected') foot.prepend(el('span', 'oc-state', `Argent chez ${o.collectedByName || '?'}`));
   card.append(foot);
 
   const actions = el('div', 'oc-actions');
-  if (can('tickets')) {
-    const t = el('button', 'btn quiet', 'Ticket');
-    t.type = 'button';
-    t.addEventListener('click', () => openReceipt(o.id));
-    actions.append(t);
-  }
-  if (o.status === 'open' && can('caisse')) {
-    const add = el('button', 'btn quiet', 'Ajouter');
-    add.type = 'button';
-    add.title = 'Ajouter des plats à cette commande';
-    add.addEventListener('click', () => startAdding(o));
-    actions.append(add);
-  }
-  const main = el('button', o.status === 'paid' ? 'btn quiet' : 'btn primary', o.status === 'paid' ? 'Annuler l\'encaissement' : 'Encaissée');
-  main.type = 'button';
-  main.addEventListener('click', async () => {
-    main.disabled = true;
+  const button = (label, cls, fn) => {
+    const b = el('button', `btn ${cls}`, label);
+    b.type = 'button';
+    b.addEventListener('click', fn);
+    actions.append(b);
+    return b;
+  };
+  const act = async (b, url, body) => {
+    b.disabled = true;
     try {
-      await call('POST', `/api/orders/${o.id}/${o.status === 'paid' ? 'reopen' : 'paid'}`);
+      await call('POST', url, body);
       card.classList.add('leaving');
       setTimeout(loadOrders, 260);
     } catch (err) {
-      main.disabled = false;
+      b.disabled = false;
       meta.textContent = err.message;
     }
-  });
-  actions.append(main);
-  card.append(actions);
+  };
+
+  if (can('tickets')) button('Ticket', 'quiet', () => openReceipt(o.id));
+  if (o.status === 'open') {
+    if (can('caisse')) button('Ajouter', 'quiet', () => startAdding(o)).title = 'Ajouter des plats à cette commande';
+    // Encaisser → choose how the customer paid
+    const pay = button('Encaisser', 'primary', () => {
+      const choice = el('div', 'oc-pay');
+      choice.append(el('span', 'oc-pay-q', `Le client a payé ${money(o.totalCents)} en :`));
+      const row = el('div', 'oc-pay-row');
+      Object.entries(METHOD).forEach(([key, label]) => {
+        const b = el('button', 'btn primary', label);
+        b.type = 'button';
+        b.addEventListener('click', () => act(b, `/api/orders/${o.id}/collect`, { method: key }));
+        row.append(b);
+      });
+      const cancel = el('button', 'btn quiet', 'Retour');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => { choice.replaceWith(actions); });
+      row.append(cancel);
+      choice.append(row);
+      actions.replaceWith(choice);
+    });
+    pay.title = canReceive ? 'L\'argent arrive directement à la caisse' : 'L\'argent sera chez vous jusqu\'à ce que vous le remettiez à la caisse';
+  }
+  if (o.status === 'collected' && canReceive) {
+    const r = button('Reçue', 'primary', () => act(r, `/api/orders/${o.id}/receive`));
+    r.title = `Vous avez reçu l'argent de ${o.collectedByName}`;
+  }
+  if (o.status === 'paid' && canReceive) {
+    const u = button('Annuler l\'encaissement', 'quiet', () => act(u, `/api/orders/${o.id}/reopen`));
+  }
+  if (actions.children.length) card.append(actions);
   return card;
 }
 
@@ -1986,7 +2081,9 @@ async function refreshOrdersBadge() {
 // Live: the page every 5 s while open, the badge every 15 s
 setInterval(() => {
   if (!me || document.visibilityState !== 'visible' || !can('commandes')) return;
-  if (!$('view-commandes').hidden) loadOrders().catch(() => {});
+  // don't redraw while someone is choosing cash / card or confirming
+  const busy = document.querySelector('#orderBoard .oc-pay, #orderBoard [data-armed]');
+  if (!$('view-commandes').hidden && !busy) loadOrders().catch(() => {});
 }, 5000);
 setInterval(() => { if (me && document.visibilityState === 'visible') refreshOrdersBadge(); }, 15000);
 

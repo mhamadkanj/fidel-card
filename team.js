@@ -11,7 +11,8 @@ const db = require('./db');
 // What can be given to a person. The owner has everything + the Équipe page.
 const PERMS = {
   caisse: 'Scanner les cartes et prendre les commandes',
-  commandes: 'Voir toutes les commandes et les encaisser',
+  commandes: 'Voir les commandes et encaisser les clients',
+  reception: 'Recevoir l\'argent des serveurs (caisse)',
   tickets: 'Imprimer et envoyer les tickets',
   reglages: 'Plats, ticket et QR codes',
   pilotage: 'Aperçu, ventes et clients',
@@ -222,4 +223,4 @@ function register(app) {
   });
 }
 
-module.exports = { register, need, PERMS };
+module.exports = { register, need, can, PERMS };

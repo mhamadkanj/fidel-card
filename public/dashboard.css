@@ -699,3 +699,29 @@ td.total-cell .link-btn { margin-left: 10px; }
 .mb-ticket.adding .mb-ticket-who { color: #fff; font-weight: 700; }
 .mb-cancel-add { color: #fff !important; white-space: nowrap; }
 .oc-actions { flex-wrap: wrap; }
+
+/* Two-step payment: waiter takes the money, cashier receives it */
+.order-board .handover {
+  grid-column: 1 / -1; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 14px; align-items: center;
+  padding: 14px 18px; border-radius: 18px; background: var(--zaatar); color: #fff; margin-top: 6px; transition: opacity .25s;
+}
+.order-board .handover:first-child { margin-top: 0; }
+.handover .avatar { background: var(--sesame); color: var(--zaatar-deep); }
+.handover-text { display: grid; gap: 2px; }
+.handover-text strong { font-size: 18px; }
+.handover-text span { color: var(--sage); font-size: 14px; }
+.handover .btn.primary { background: var(--sage); color: var(--zaatar-deep); }
+.handover.leaving { opacity: 0; }
+.order-card.is-collected { border-top-color: var(--sumac); }
+.oc-state { justify-self: start; font-size: 12.5px; font-weight: 700; color: var(--sumac); background: #f6e6ea; border-radius: 999px; padding: 2px 10px; margin-bottom: 4px; }
+.oc-pay { display: grid; gap: 8px; }
+.oc-pay-q { font-size: 14px; font-weight: 600; }
+.oc-pay-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.oc-pay-row .btn { flex: 1; padding: 11px 10px; }
+.oc-pay-row .btn.quiet { flex: 0 0 auto; }
+@media (max-width: 760px) {
+  .order-board .handover { grid-template-columns: 40px minmax(0, 1fr); }
+  .handover .btn { grid-column: 1 / -1; }
+  #ordersScope { width: 100%; }
+  #ordersScope button { flex: 1; padding-left: 6px; padding-right: 6px; font-size: 13px; }
+}

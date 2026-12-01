@@ -167,6 +167,7 @@ app.get('/api/owner/stats', need(['pilotage', 'marketing']), (req, res) => {
 
   // What needs the owner's attention
   const todo = {
+    moneyHeld: orders.moneyHeld(null),
     toRemind: winback.dueCustomers(winback.getSettings().days).length,
     remindersOn: winback.getSettings().enabled,
     fullCards: one(`SELECT COUNT(*) AS n FROM customers WHERE stamps >= ${GOAL}`),
